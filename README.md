@@ -1,0 +1,326 @@
+# Stav Agent Connector
+
+The Agent Connector runs next to a Sovereign Data Agent, on the customer's side. It connects out
+to Stav's broker, and it makes sure that no frame it sends there carries text: only numbers,
+booleans, fixed ids and values from closed lists. A coding agent can give the data agent a task and
+get a small, counted answer back, but it never sees the data.
+
+**Model calls are something else.** When your harness calls a model through the connector, the whole
+request goes to the Stav gateway (`gateway_url`) and on to the Inference Provider of that model. It
+holds what the harness wrote in it, and that can be your data.
+
+The contract between the connector and Stav is [`PROTOCOL.md`](PROTOCOL.md). If the code and that
+file disagree, the code is wrong. How the connector talks to your agent program, the **harness**, is
+in [`HARNESS.md`](HARNESS.md).
+
+## Status
+
+**P2: the connector enrols, connects and runs tasks.** Without `harness_url` it only connects, and
+a task fails at once with `agent_unreachable`.
+
+There is no release yet. Build it from this source.
+
+What works today:
+
+- `enrol`, `run`, `probe`, `runner` and `version`;
+- the connection to Stav: handshake, hello or stop, keep-alive, reconnect with jitter;
+- the setup checks before the agent goes online;
+- tasks, one at a time: the checks on the task, the harness's run and one repair run, the checks on
+  the answer, the budget, the result;
+- the model proxy, so the harness never holds the Stav key;
+- the contract both sides share: the protocol, definition 1, the bit counts, the signature checks
+  and their test vectors;
+- the signed lists: the agent is online only while Stav's signed definition is valid (§ The signed
+  lists).
+
+## Install on Linux with systemd
+
+The connector and the harness (your agent program) must run as **two different OS users**. The
+harness's user must not be able to read the connector's files.
+
+1. Build and install the program and the units:
+
+   ```bash
+   CGO_ENABLED=0 go build -trimpath -o stav-agent-connector ./cmd/stav-agent-connector
+   sudo install -m 0755 stav-agent-connector /usr/bin/
+   sudo install -m 0644 packaging/systemd/*.service packaging/systemd/*.timer /etc/systemd/system/
+   sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin stav-agent-connector
+   sudo install -d -m 0700 -o stav-agent-connector -g stav-agent-connector /var/lib/stav-agent-connector
+   sudo install -d -m 0755 /etc/stav-agent-connector
+   sudo install -m 0644 packaging/config.example.json /etc/stav-agent-connector/config.json
+   sudo systemctl daemon-reload
+   ```
+
+2. Edit `/etc/stav-agent-connector/config.json` (§ Settings). It holds no secrets. If you set
+   `postgres_dsn_env`, put that variable in `/etc/stav-agent-connector/probe.env` (owned by root,
+   mode 0600).
+
+3. Run the setup checks as the harness's user, here `data-agent`, and keep them running:
+
+   ```bash
+   sudo systemctl start stav-agent-connector-probe@data-agent.service
+   sudo journalctl -u stav-agent-connector-probe@data-agent.service -n 30
+   sudo systemctl enable --now stav-agent-connector-probe@data-agent.timer
+   ```
+
+   Give the probe unit the same network limits as your harness, or the result says nothing.
+
+4. Enrol with the token Stav gave you. It works once, for one hour:
+
+   ```bash
+   printf 'Enrolment token: '; read -rs STAV_AGENT_TOKEN; export STAV_AGENT_TOKEN
+   sudo --preserve-env=STAV_AGENT_TOKEN -u stav-agent-connector stav-agent-connector enrol
+   unset STAV_AGENT_TOKEN
+   sudo systemctl enable --now stav-agent-connector
+   ```
+
+   Do § Set up the harness first, or take `harness_url` and `harness_token_file` out of the
+   settings: the agent does not go online before the harness answers.
+
+   `enrol` checks the setup first. If a check fails it does not use the token.
+
+## Set up the harness
+
+[`HARNESS.md`](HARNESS.md) is the contract. Your agent program needs a small HTTP service beside it,
+the runner. Use the one in the box, or write your own.
+
+1. Make the shared token. Both users read it, nobody else, and neither can change it:
+
+   ```bash
+   sudo groupadd --system stav-runner
+   sudo usermod -aG stav-runner stav-agent-connector
+   sudo usermod -aG stav-runner data-agent
+   sudo install -d -m 0755 /etc/stav-runner
+   sudo install -m 0640 -o root -g stav-runner /dev/null /etc/stav-runner/token
+   openssl rand -hex 32 | sudo tee /etc/stav-runner/token > /dev/null
+   ```
+
+2. List the harness's tools in `/etc/stav-runner/tools.json`, in the form of `GET /v1/tools`. Keep
+   the file owned by root: the connector believes it, so a harness that can change it can hide a
+   tool.
+
+3. Put your harness's command in the runner unit and start it. The command reads the prompt on its
+   standard input and writes its answer to its standard output:
+
+   ```bash
+   sudo systemctl edit stav-agent-connector-runner@data-agent.service   # the unit file shows what to write
+   sudo systemctl enable --now stav-agent-connector-runner@data-agent.service
+   ```
+
+4. Point the harness's model settings at `STAV_BASE_URL` and `STAV_API_KEY` from its environment.
+   The address ends in `/v1`. Some client libraries add `/v1` themselves (Anthropic's does): give
+   those the address without it.
+
+The connector's model proxy passes the calls on with the Stav key, counts them, and stops the task
+when its budget is spent.
+
+- **Limit the models on the agent's Stav key.** The proxy refuses tools the model provider runs, but
+  a model with web search built in needs no tool to search. Leave such models out.
+- **Image, document and file addresses are refused** in a model call, because the provider would
+  fetch them. Send the content itself.
+- **Every answer must have a cost.** An answer without one, or one that was cut off, stops the task.
+- **Give `tool_calls` and `sub_agents` counts** through `STAV_COUNTS_FILE`, or those two limits do
+  nothing.
+- **The proxy never listens on every address.** When the harness runs in another container, use one
+  shared network namespace, or give the connector a fixed private address and set
+  `model_proxy_listen` to it.
+- **On Linux** the runner also ends processes that left their session. On macOS it cannot find
+  those, so use macOS for tries only.
+
+## In a container
+
+Build the `Dockerfile`. It runs as uid 65532. Mount the settings file, the
+state volume and the directory with the probe result. Give `harness_user` as a number, and a
+different one from 65532. The probe runs in the harness's container with the same binary. Mount
+the state volume there too, read-only, at the same path: the probe must be **refused** by the
+file permissions, and a file that is not there proves nothing.
+
+**On macOS** the connector refuses to run as the harness's user.
+
+## Settings
+
+| Key | Holds |
+|---|---|
+| `access` | Required. The agent's access codes, from `access_codes` in `definitions/v1.json`. The codes of the harness's own tools are added to them. A tool the connector cannot place, or a forbidden one, keeps the agent off |
+| `harness_user` | Required. The OS user, or numeric uid, the harness runs as |
+| `probe_result_file` | Required. Where `probe` writes its result. Its directory belongs to the harness's user, and it is outside `state_dir` |
+| `state_dir` | The connector's key and the agent's Stav key. Default `/var/lib/stav-agent-connector` |
+| `egress_hosts` | More hosts for the probe to try: `host`, `port`, and `read_code` for your own copy of a place a coding agent can read (your GitLab, for example). Without `read_code` the host must be unreachable |
+| `postgres_dsn_env` | The **name** of the environment variable that holds the harness's database DSN. Needed with any `postgres.*` or `sql.*` code |
+| `code_index_file` | The code index file, if you have one (`PROTOCOL.md` § The code index). Leave out file paths and symbols that break its rules: one such name refuses the whole file |
+| `harness_url` | Where the runner is: `http://ip:port` on this machine or a private network, or `unix:///path`. Without it the connector runs no tasks |
+| `harness_token_file` | The file with the shared token. Required with an `http` address |
+| `model_proxy_listen` | Where the model proxy listens: a loopback or private `ip:port`. Default `127.0.0.1:8700` |
+| `model_proxy_url` | The proxy's address as the harness sees it, when that is another one |
+| `gateway_url` | Where the signed lists are read and model calls go. Default `https://api.stav.ai` |
+| `relay_url` | Default `wss://relay.stav.ai/agent` |
+
+`--config` or `STAV_AGENT_CONFIG` names another settings file, `--state-dir` or
+`STAV_AGENT_STATE_DIR` another state directory, and `--relay` or `STAV_AGENT_RELAY_URL` another
+relay.
+
+## The setup checks
+
+`probe` writes down facts. `run` reads them and decides. When there is no result, or it is older
+than 24 hours, the agent stays offline until the next `probe` and then connects by itself. When
+the result shows one of these, the agent stops with the reason `setup_check`:
+
+- **Network:** the harness's user reached the open web, the Stav portal, or a place a coding agent
+  can read (GitHub, Slack, Jira, …) whose read code is not in `access`.
+- **Files:** the harness's user could open the connector's key files, or they were not there.
+- **PostgreSQL:** the login role, or a role it can switch to, is a superuser, is in
+  `pg_read_server_files` or `pg_execute_server_program`, or may use `dblink`, `lo_import`,
+  `lo_export`, a foreign-data wrapper or a foreign server.
+- **MySQL:** there is no check for MySQL yet, so a `mysql.*` code keeps the agent offline.
+
+A forbidden access code (`web.fetch`, `github.write`, …) also stops it, with the reason
+`forbidden_access`. After either stop a person must turn the agent on again in Stav.
+
+**What the checks cannot show.** The probe is run by the harness's own user, so it reports what
+that user could do when it ran. It tells hosts apart, not reads from writes: that the harness's
+credentials for GitHub or Slack only read is your promise, not something the connector checks.
+
+## The signed lists
+
+Stav signs the definition this connector was built with, and a list of withdrawn versions that is good
+for 14 days. The connector reads both from `gateway_url`, so let this machine reach that address and
+`relay_url`. It checks every signature itself, with the root key that is compiled into it.
+
+- **No good list, or it ran out:** the agent waits offline and goes online by itself when there is a
+  new one.
+- **The definition was withdrawn:** the agent stops with the reason `trust`. Install a newer connector,
+  then a person turns the agent on again in Stav.
+
+## The files it writes
+
+All in `state_dir`, mode 0600. The harness's user cannot read them. None of them is ever sent.
+
+| File | Holds |
+|---|---|
+| `crossings.jsonl` | Every frame that crossed between Stav and this machine after the handshake: the time, the direction, the size, the SHA-256 and the exact text. A line is written before its frame is sent. A new file each day, kept 90 days. Read this to check what went to the broker, and so to the coding agent. Model calls are not in it |
+| `reports/<task id>.json` | What the harness was told and everything it wrote, for a person here. **It can hold your data.** Kept 90 days |
+| `outbox.json` | The frames of the last task. They are sent again after a reconnect or a restart |
+| `signed.json` | The last good signed lists, and every version ever withdrawn. Do not delete it: the connector would forget a withdrawal |
+
+The connector's own log holds ids, codes and counts, never a task's words or a field's value.
+What your harness writes to its standard error goes to the runner unit's log as it is. It can hold your
+data, so keep that log as safe as the data.
+
+## Exit codes of `run`
+
+| Code | Means |
+|---|---|
+| 0 | Stopped by a signal |
+| 1 | A local problem: settings, files, not enrolled |
+| 2 | Wrong use |
+| 3 | Stav refused the credential for good. It is not tried again. Enrol with a new token |
+| 4 | Another connector runs with the same credential |
+
+## Layout
+
+```
+PROTOCOL.md                 the contract
+HARNESS.md                  how the harness is run
+definitions/v1.json         definition version "1" (its id is the SHA-256 of these exact bytes)
+definitions/embed.go        the definition files, embedded byte for byte
+internal/strictjson         a JSON reader that refuses repeated keys and loose numbers
+internal/definition         reads and checks a definition file
+internal/bits               answer forms, form bits, outcome allowance, hello charge
+internal/trust              signed envelopes: key list, revocation list, definition; root keys
+internal/signed             reads, checks and keeps the signed lists while running
+internal/testkeys           test keys from public seeds (tests only)
+internal/vectorgen          makes testdata/vectors/*.json and runs them
+internal/state              the state directory: keys and ids, modes 0700 and 0600
+internal/config             the settings file
+internal/probe              the setup checks
+internal/frames             the frames sent and read
+internal/link               the connection: handshake, close codes, keep-alive, reconnect
+internal/backoff            the waits between connections
+internal/codeindex          the code index file
+internal/template           the checks on a task
+internal/answer             the checks on an answer's fields
+internal/access             access codes from the harness's tool list
+internal/harness            the client of the runner
+internal/runner             the runner in the box
+internal/meter              the model proxy and a task's budget
+internal/prompt             what the harness is told
+internal/task               one task from its frame to its result, and the outbox
+internal/crossinglog        crossings.jsonl
+internal/report             reports/
+cmd/stav-agent-connector    the connector
+cmd/stav-agent-sign         the signing tool
+signed                      the signed key list and definitions, and the withdrawn versions
+packaging                   systemd units and example settings
+testdata/vectors            bits.json, frames.json and trust.json, shared with the Stav side
+```
+
+## Tests
+
+Go 1.27. Two direct dependencies, both only in the connector:
+[`coder/websocket`](https://github.com/coder/websocket) for the connection and
+[`jackc/pgx`](https://github.com/jackc/pgx) for the PostgreSQL role check. The contract packages
+and the signing tool use the standard library only.
+
+```bash
+gofmt -l .                       # prints nothing
+go vet ./...
+go test ./... -race -count=1
+```
+
+`TestEndToEnd` runs one task through every part, with a shell script as the harness. It needs `curl`
+and is skipped without it.
+
+The vectors are generated, and every expected answer in the generator is worked out by hand
+from `PROTOCOL.md`: generation fails if the code disagrees. A test fails if the committed files
+differ from what the generator makes. After a deliberate change:
+
+```bash
+UPDATE_VECTORS=1 go test ./internal/vectorgen
+```
+
+In `trust.json` each envelope is a JSON string holding its exact bytes, so no reader has to
+serialise it again.
+
+### The release check
+
+```bash
+go test -tags release ./internal/trust
+```
+
+It fails while the compiled root key is a placeholder or a test key, or when a file in `signed/` is
+not good under it.
+
+## Signing
+
+```bash
+go build -o stav-agent-sign ./cmd/stav-agent-sign
+
+stav-agent-sign keygen -out root.seed          # prints the public key only
+stav-agent-sign sign-keylist    -key root.seed -in keylist.json -out keylist.env
+stav-agent-sign sign-definition -key def.seed -key-id def-2026-12 -in definitions/v1.json -out v1.env
+stav-agent-sign sign-revocation -key rev.seed -key-id rev-2026-12 -in revocation.json -out revocation.env
+stav-agent-sign bundle          -root <root public key> -signed <folder> -key rev.seed -out bundle.json
+stav-agent-sign newer           -root <root public key> -new bundle.json -published old.json
+stav-agent-sign verify -root <root public key> -keylist keylist.env \
+  -revocation revocation.env -definition v1.env -version 1
+```
+
+- A seed file holds a 32-byte Ed25519 seed in base64, written with mode 0600. The tool never
+  overwrites a file and never prints a private key or a seed.
+- A key list is always signed as key id `root`.
+- `bundle` makes the one file a connector and Stav read (`PROTOCOL.md` § The bundle). It signs a new
+  revocation list, valid 14 days, and puts it together with the signed files in a folder:
+  `keylist.json`, `definition-<version>.json` and `withdrawn.json` (a list of version strings,
+  `[]` when there is none). Its sequence number is the time in seconds. It checks the result as a
+  connector would, and writes nothing when a check fails.
+- The tool refuses to sign a payload the verifier would refuse.
+
+## Keys
+
+Real keys are never in this repository. The root key is kept offline; only its public half is
+compiled into the connector. The test keys in the vectors and tests come from public seeds
+(`SHA-256("stav-agent-test-key/" + label)`) and protect nothing.
+
+## License
+
+Apache License 2.0. See [`LICENSE`](LICENSE).

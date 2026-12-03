@@ -1,0 +1,13 @@
+{
+  "access": ["git.read", "github.read", "postgres.read"],
+  "harness_user": "data-agent",
+  "state_dir": "/var/lib/stav-agent-connector",
+  "probe_result_file": "/var/lib/stav-agent-probe/result.json",
+  "egress_hosts": [
+    {"host": "git.internal.example", "port": 443, "read_code": "gitlab.read"},
+    {"host": "uploads.example.com", "port": 443}
+  ],
+  "postgres_dsn_env": "DATA_AGENT_PG_DSN",
+  "harness_url": "http://127.0.0.1:8600",
+  "harness_token_file": "/etc/stav-runner/token"
+}

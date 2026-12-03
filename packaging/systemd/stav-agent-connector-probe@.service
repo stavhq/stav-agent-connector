@@ -1,0 +1,19 @@
+# The setup checks, run as the harness's user: stav-agent-connector-probe@<harness user>.service.
+# Give this unit the same network limits as the harness (IPAddressDeny=, NetworkNamespacePath=, a
+# proxy in the environment, …): the result is only worth something from the harness's network.
+[Unit]
+Description=Stav Agent Connector setup checks (as %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=%i
+# The DSN variable that postgres_dsn_env names. Owned by root, mode 0600.
+EnvironmentFile=-/etc/stav-agent-connector/probe.env
+ExecStart=/usr/bin/stav-agent-connector probe
+StateDirectory=stav-agent-probe
+StateDirectoryMode=0755
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes

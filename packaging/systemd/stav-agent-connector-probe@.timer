@@ -1,0 +1,10 @@
+# A result is valid for 24 hours; two runs may fail before it is too old.
+[Unit]
+Description=Stav Agent Connector setup checks every 8 hours (as %i)
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=8h
+
+[Install]
+WantedBy=timers.target

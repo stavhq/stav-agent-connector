@@ -1,0 +1,48 @@
+[Unit]
+Description=Stav Agent Connector
+Documentation=https://github.com/stavhq/stav-agent-connector
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# The connector's own user, never the harness's. A fixed user, not DynamicUser=: the setup checks
+# compare users, and the state files must keep one owner.
+User=stav-agent-connector
+Group=stav-agent-connector
+ExecStart=/usr/bin/stav-agent-connector run
+StateDirectory=stav-agent-connector
+StateDirectoryMode=0700
+UMask=0077
+
+Restart=always
+RestartSec=5
+# 3: Stav refused the credential for good (a new enrolment token is needed).
+# 4: another connector runs with the same credential.
+RestartPreventExitStatus=3 4
+
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

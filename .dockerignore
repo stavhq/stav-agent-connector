@@ -1,0 +1,5 @@
+.git
+testdata
+**/*_test.go
+*.seed
+*.env

@@ -1,0 +1,27 @@
+# The runner in the box, as the harness's user: stav-agent-connector-runner@<harness user>.service.
+# It starts your harness once per run. Put the command in a drop-in:
+#   systemctl edit stav-agent-connector-runner@data-agent.service
+#   [Service]
+#   ExecStart=
+#   ExecStart=/usr/bin/stav-agent-connector runner --listen 127.0.0.1:8600 \
+#     --token-file /etc/stav-runner/token --tools /etc/stav-runner/tools.json -- /usr/bin/my-agent --headless
+# The harness runs inside this unit: give it here the network and file limits it must have, and give
+# the probe unit the same ones. It can write only to /tmp until you add ReadWritePaths=.
+[Unit]
+Description=Stav Agent Connector harness runner (as %i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=%i
+ExecStart=/bin/false
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+NoNewPrivileges=yes
+ProtectSystem=strict
+PrivateTmp=yes
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

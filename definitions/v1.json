@@ -1,0 +1,121 @@
+{
+  "format": "stav-agent-definition",
+  "version": "1",
+  "protocol": 3,
+  "promises": [
+    "Only fixed fields cross. There is no text field type.",
+    "Every field type has a bit cost both sides compute before the task starts.",
+    "No refusal depends on data.",
+    "The connector checks every part alone, with plain code and no model."
+  ],
+  "template": {
+    "keys": ["task", "inputs", "code", "needs", "answer", "budget"],
+    "required": ["task", "answer"],
+    "task": {"min_chars": 1, "max_chars": 4000},
+    "inputs": {"max_items": 8, "name_pattern": "^[a-z][a-z0-9_]{0,31}$", "types": ["bool", "int", "enum", "code"]},
+    "code": {"max_items": 20},
+    "needs": {"max_items": 16},
+    "answer": {"min_fields": 1, "max_fields": 32},
+    "budget": {"keys": ["tokens", "cost_micro", "minutes", "tool_calls", "sub_agents"]}
+  },
+  "fields": {
+    "name_pattern": "^[a-z][a-z0-9_]{0,31}$",
+    "types": {
+      "bool": {"keys": [], "values": "2"},
+      "int": {"keys": ["min", "max"], "values": "max - min + 1", "min_value": -9007199254740991, "max_value": 9007199254740991, "max_range": 65535},
+      "enum": {"keys": ["values"], "values": "the list", "min_items": 2, "max_items": 16, "item_pattern": "^[a-z][a-z0-9_]{0,31}$"},
+      "code": {"keys": ["kind"], "values": "from the code index", "kinds": ["file", "symbol", "location"]}
+    },
+    "optional_keys": ["nullable"]
+  },
+  "code_index": {
+    "file_pattern": "^[!-9;-~]{1,200}$",
+    "symbol_pattern": "^[A-Za-z_$][A-Za-z0-9_$]{0,199}$",
+    "max_files": 20000,
+    "max_symbols": 100000
+  },
+  "access_codes": [
+    {"code": "kubernetes.read", "forbidden": false},
+    {"code": "kubernetes.write", "forbidden": false},
+    {"code": "postgres.read", "forbidden": false},
+    {"code": "postgres.write", "forbidden": false},
+    {"code": "mysql.read", "forbidden": false},
+    {"code": "mysql.write", "forbidden": false},
+    {"code": "sql.read", "forbidden": false},
+    {"code": "sql.write", "forbidden": false},
+    {"code": "documents.read", "forbidden": false},
+    {"code": "cache.read", "forbidden": false},
+    {"code": "logs.read", "forbidden": false},
+    {"code": "metrics.read", "forbidden": false},
+    {"code": "traces.read", "forbidden": false},
+    {"code": "errors.read", "forbidden": false},
+    {"code": "git.read", "forbidden": false},
+    {"code": "files.read", "forbidden": false},
+    {"code": "files.write", "forbidden": false},
+    {"code": "secrets.read", "forbidden": false},
+    {"code": "cloud.read", "forbidden": false},
+    {"code": "cloud.write", "forbidden": false},
+    {"code": "queue.read", "forbidden": false},
+    {"code": "payments.read", "forbidden": false},
+    {"code": "shell.exec", "forbidden": false},
+    {"code": "github.read", "forbidden": false},
+    {"code": "gitlab.read", "forbidden": false},
+    {"code": "jira.read", "forbidden": false},
+    {"code": "linear.read", "forbidden": false},
+    {"code": "confluence.read", "forbidden": false},
+    {"code": "notion.read", "forbidden": false},
+    {"code": "slack.read", "forbidden": false},
+    {"code": "teams.read", "forbidden": false},
+    {"code": "email.read", "forbidden": false},
+    {"code": "github.write", "forbidden": true},
+    {"code": "gitlab.write", "forbidden": true},
+    {"code": "jira.write", "forbidden": true},
+    {"code": "linear.write", "forbidden": true},
+    {"code": "confluence.write", "forbidden": true},
+    {"code": "notion.write", "forbidden": true},
+    {"code": "slack.write", "forbidden": true},
+    {"code": "teams.write", "forbidden": true},
+    {"code": "email.send", "forbidden": true},
+    {"code": "web.fetch", "forbidden": true},
+    {"code": "web.search", "forbidden": true},
+    {"code": "stav.admin", "forbidden": true},
+    {"code": "stav.portal", "forbidden": true}
+  ],
+  "unclassified_bands": ["0", "1", "2_5", "more"],
+  "states": {
+    "running": ["waiting_for_agent", "running", "waiting_for_person"],
+    "end": ["done", "cannot", "failed"]
+  },
+  "cannot_reasons": ["no_access", "not_found", "does_not_fit", "unclear", "needs_approval", "budget", "refused", "offline"],
+  "budget_parts": ["tokens", "cost", "minutes", "tool_calls", "sub_agents"],
+  "waiting_reasons": ["needs_approval", "needs_login", "needs_answer", "needs_access"],
+  "waits": {"max_per_task": 2, "max_total_seconds": 900},
+  "error_codes": [
+    "agent_unreachable",
+    "agent_timeout",
+    "agent_failed",
+    "result_not_json",
+    "result_invalid",
+    "template_refused",
+    "needs_refused",
+    "cancelled",
+    "agent_lost",
+    "connector_invalid",
+    "deadline"
+  ],
+  "release_edges_seconds": {"first": [30, 60, 120, 300], "then_every": 300, "result_grace_seconds": 30},
+  "views": {
+    "model_calls": [0, 1, 6, 21],
+    "tool_calls": [0, 1, 6, 21],
+    "sub_agents": [0, 1, 2],
+    "tokens_k": [0, 1, 10, 100],
+    "cost": {"rule": "below 0.01 is 0; else rounded down to one significant digit; capped at 1000; null when unknown", "values": 48}
+  },
+  "limits": {
+    "connector_frame_bytes": 16384,
+    "broker_frame_bytes": 131072,
+    "fields_per_task": 32,
+    "bits_per_task": 512,
+    "bits_per_hour": 20000
+  }
+}
