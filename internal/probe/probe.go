@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -99,7 +100,7 @@ type Querier func(ctx context.Context, dsn string) PostgresDB
 
 // KeyFiles are the connector files the harness's user must not be able to open.
 func KeyFiles(stateDir string) []string {
-	return []string{filepath.Join(stateDir, state.SeedFile), filepath.Join(stateDir, state.StavKeyFile)}
+	return []string{filepath.Join(stateDir, state.SeedFile), filepath.Join(stateDir, state.StavKeyFile), filepath.Join(stateDir, state.WatchKeyFile)}
 }
 
 // Run makes a result. It reads the environment only for the variable c.PostgresDSNEnv names.
@@ -197,7 +198,8 @@ type Verdict struct {
 	Failures []string
 	// ExpiresAt is when the result becomes too old; zero when the result was not read.
 	ExpiresAt time.Time
-	// Stale: the only thing wrong is that there is no result, or that it is too old. The connector
+	// Stale: the only thing wrong is that there is no result, that it is too old, or that an older
+	// version of `probe` made it, which did not know every file. The connector
 	// then stays offline and waits for the next probe. It does not send a stop, because nothing was
 	// found (a machine that was off for a day comes back by itself).
 	Stale bool
@@ -356,7 +358,9 @@ func Judge(r Result, c *config.Config, stateDir string, harnessUID, selfUID int,
 	}
 
 	v.OK = len(v.Failures) == 0
-	v.Stale = len(v.Failures) == 1 && v.Failures[0] == "stale"
+	v.Stale = !v.OK && !slices.ContainsFunc(v.Failures, func(f string) bool {
+		return f != "stale" && f != "key_file_not_probed:"+filepath.Join(stateDir, state.WatchKeyFile)
+	})
 	if !v.OK {
 		v.ExpiresAt = time.Time{}
 	}

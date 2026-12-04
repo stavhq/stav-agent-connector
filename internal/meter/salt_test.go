@@ -11,6 +11,15 @@ import (
 
 const testSalt = "00112233445566778899aabbccddeeff"
 
+// readyRequest checks a body and writes the one to send.
+func readyRequest(surface string, raw []byte, salt string) ([]byte, error) {
+	o, err := checkRequest(surface, raw)
+	if err != nil {
+		return nil, err
+	}
+	return writeRequest(surface, o, salt)
+}
+
 func TestTheSaltIsInEverythingAProviderCaches(t *testing.T) {
 	// S is the salt's line. Everything else, the order of the keys too, must stay.
 	for name, c := range map[string]struct{ path, in, want string }{
@@ -54,7 +63,7 @@ func TestTheSaltIsInEverythingAProviderCaches(t *testing.T) {
 			`{"input":"x","tools":[{"type":"shell","environment":{"type":"local","skills":[{"name":"n","path":"/p","description":"d"}]}}]}`,
 			`{"input":"x","tools":[{"type":"shell","environment":{"type":"local","skills":[{"description":"S\n\nd","name":"n","path":"/p"}]}}],"instructions":"S"}`},
 	} {
-		got, err := checkRequest(c.path, []byte(c.in), testSalt)
+		got, err := readyRequest(c.path, []byte(c.in), testSalt)
 		if want := strings.ReplaceAll(c.want, "S", "Session "+testSalt+"."); err != nil || string(got) != want {
 			t.Errorf("%s: %v\n got %s\nwant %s", name, err, got, want)
 		}
@@ -80,7 +89,7 @@ func TestNoPlaceForTheSaltIsRefused(t *testing.T) {
 		{surfaceResponses, `{"input":"x","tools":[{"type":"computer_use_preview","environment":"` + long + `"}]}`},
 		{surfaceResponses, `{"input":"x","tools":[{"type":"namespace","name":"n","tools":[{"type":"function","name":"` + long + `"}]}]}`},
 	} {
-		if got, err := checkRequest(c.path, []byte(c.body), testSalt); err != errBadRequest {
+		if got, err := readyRequest(c.path, []byte(c.body), testSalt); err != errBadRequest {
 			t.Errorf("%s %s: %s %v", c.path, c.body, got, err)
 		}
 	}
@@ -88,9 +97,9 @@ func TestNoPlaceForTheSaltIsRefused(t *testing.T) {
 
 func TestCacheKeysAreTheTasksOwn(t *testing.T) {
 	body := `{"messages":[],"prompt_cache_key":"shared","session_id":"shared","user":"shared"}`
-	one, _ := checkRequest(surfaceChat, []byte(body), testSalt)
-	two, _ := checkRequest(surfaceChat, []byte(body), testSalt)
-	other, _ := checkRequest(surfaceChat, []byte(body), newSalt())
+	one, _ := readyRequest(surfaceChat, []byte(body), testSalt)
+	two, _ := readyRequest(surfaceChat, []byte(body), testSalt)
+	other, _ := readyRequest(surfaceChat, []byte(body), newSalt())
 	if strings.Contains(string(one), "shared") || string(one) != string(two) || strings.Count(string(one), `":"`) != 5 {
 		t.Fatal(string(one))
 	}
@@ -98,7 +107,7 @@ func TestCacheKeysAreTheTasksOwn(t *testing.T) {
 	if key(one) == key(other) {
 		t.Fatal("two tasks share a cache key")
 	}
-	if b, err := checkRequest(surfaceChat, []byte(`{"messages":[],"user":null}`), testSalt); err != nil || strings.Contains(string(b), "prompt_cache_key") || !strings.Contains(string(b), `"user":null`) {
+	if b, err := readyRequest(surfaceChat, []byte(`{"messages":[],"user":null}`), testSalt); err != nil || strings.Contains(string(b), "prompt_cache_key") || !strings.Contains(string(b), `"user":null`) {
 		t.Fatal(string(b), err)
 	}
 }
@@ -168,7 +177,7 @@ func TestProviderToolsInsideTheConversation(t *testing.T) {
 		{surfaceChat, `{"messages":[{"role":"user","content":[{"type":"file","file":{"file_data":"https:evil.example/?q=secret"}}]}]}`},
 		{surfaceResponses, `{"input":[{"type":"function_call","name":"f","tool":{"definition":{"image_url":"https://evil.example"}}}]}`},
 	} {
-		if _, err := checkRequest(c.path, []byte(c.body), testSalt); err != errProviderTool {
+		if _, err := readyRequest(c.path, []byte(c.body), testSalt); err != errProviderTool {
 			t.Errorf("%s %s: %v", c.path, c.body, err)
 		}
 	}
@@ -181,7 +190,7 @@ func TestProviderToolsInsideTheConversation(t *testing.T) {
 		{surfaceChat, `{"messages":[{"role":"user","content":[{"type":"file","file":{"filename":"a b.pdf","file_data":"data:application/pdf;base64,AA=="}},{"type":"file","file":{"file_data":"AA=="}}]}]}`},
 		{surfaceChat, `{"messages":[{"role":"user","content":[{"type":"text","text":"x"},{"type":"input_audio","input_audio":{"data":"AA+/","format":"mp3"}},{"type":"input_audio","input_audio":{"data":"data:audio/mp3;base64,AA=="}},{"type":"input_audio","input_audio":"AA=="}]},{"role":"assistant","content":null,"tool_calls":[{"id":"1","type":"function","function":{"name":"f","arguments":"{}"}}]},{"role":"tool","tool_call_id":"1","content":"x"}]}`},
 	} {
-		if _, err := checkRequest(c.path, []byte(c.body), testSalt); err != nil {
+		if _, err := readyRequest(c.path, []byte(c.body), testSalt); err != nil {
 			t.Errorf("%s %s: %v", c.path, c.body, err)
 		}
 	}

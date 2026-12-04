@@ -15,6 +15,8 @@ const maxAnswer = 32 << 20
 // usage is what one answered call used.
 type usage struct {
 	tokens   bool // the answer said how many tokens
+	knowIn   bool
+	knowOut  bool
 	in, out  int64
 	cost     *big.Rat
 	currency string
@@ -142,16 +144,15 @@ func (r *usageReader) usage(surface string, h http.Header) usage {
 		}
 		return seen
 	}
-	var in, out bool
 	if surface == surfaceMessages {
 		// Cached tokens are not part of input_tokens on this surface.
-		in, out = sum(&u.in, w.Input, w.CacheRead, w.CacheCreation), sum(&u.out, w.Output)
+		u.knowIn, u.knowOut = sum(&u.in, w.Input, w.CacheRead, w.CacheCreation), sum(&u.out, w.Output)
 	} else if surface == surfaceResponses {
-		in, out = sum(&u.in, w.Input), sum(&u.out, w.Output)
+		u.knowIn, u.knowOut = sum(&u.in, w.Input), sum(&u.out, w.Output)
 	} else {
-		in, out = sum(&u.in, w.Prompt), sum(&u.out, w.Completion)
+		u.knowIn, u.knowOut = sum(&u.in, w.Prompt), sum(&u.out, w.Completion)
 	}
-	u.tokens = in && out
+	u.tokens = u.knowIn && u.knowOut
 	// The header is the exact amount; the body's is the same one as a JSON number.
 	u.cost = parseCost(h.Get("X-Stav-Cost"))
 	if u.cost == nil {

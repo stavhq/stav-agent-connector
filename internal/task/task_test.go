@@ -24,6 +24,7 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/codeindex"
 	"github.com/stavhq/stav-agent-connector/internal/crossinglog"
 	"github.com/stavhq/stav-agent-connector/internal/definition"
+	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
 	"github.com/stavhq/stav-agent-connector/internal/harness"
 	"github.com/stavhq/stav-agent-connector/internal/meter"
@@ -146,9 +147,11 @@ func newRig(t *testing.T, do func(ctx context.Context, r harness.Request) harnes
 	log := slog.New(slog.NewTextHandler(&lockedWriter{w: r.log}, nil))
 	proxy := meter.New(gw.URL, "1.2.3", func() (string, error) { return "key", nil },
 		func() (ed25519.PrivateKey, error) { return testkeys.Private("connector"), nil }, log)
+	watch := feed.New()
+	proxy.SetFeed(watch)
 	front := httptest.NewServer(proxy)
 	t.Cleanup(func() { gw.Close(); runner.CloseClientConnections(); runner.Close(); front.Close() })
-	r.opts = Options{Def: def, Dir: dir, Crossings: crossinglog.New(dir.Path), Log: log, Runner: harness.New(runner.URL, ""), Proxy: proxy,
+	r.opts = Options{Def: def, Dir: dir, Crossings: crossinglog.New(dir.Path), Log: log, Runner: harness.New(runner.URL, ""), Proxy: proxy, Feed: watch,
 		ProxyURL: front.URL, Index: func() *codeindex.Index { return nil },
 		Access: func(context.Context) (access.Set, error) { return r.set, r.setErr },
 		Timings: Timings{Poll: 5 * time.Millisecond, Progress: 20 * time.Millisecond, Unreachable: 100 * time.Millisecond,
@@ -364,6 +367,41 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 		time.Sleep(5 * time.Millisecond)
 	}
 	t.Fatal("never: " + what)
+}
+
+// The feed has a task's start, the calls of both its runs, and its end.
+func TestTheFeedOfATask(t *testing.T) {
+	outs := []string{"no answer", good, good}
+	r := newRig(t, func(_ context.Context, q harness.Request) harness.Result {
+		call(q)
+		out := finished(outs[0])
+		outs = outs[1:]
+		return out
+	})
+	see := r.opts.Feed.Attach(0)
+	defer see.Close()
+	want := func(kinds ...string) {
+		t.Helper()
+		for _, k := range kinds {
+			ctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+			b, err := see.Next(ctx)
+			stop()
+			var s feed.Step
+			json.Unmarshal(b, &s)
+			if got := strings.TrimSpace(fmt.Sprint(s.Task[:min(1, len(s.Task))], s.Call, " ", s.Kind, " ", s.State, " ", s.Reason)); err != nil || got != k {
+				t.Fatalf("got %q %v, want %q", got, err, k)
+			}
+		}
+	}
+	a, b := idA[:1], idB[:1]
+	r.m.Start(simple(idA))
+	want(a+"0 start", a+"1 usage", a+"2 usage", a+"0 end done")
+	r.result()
+	r.m.Start(taskFrame(idB, `{"task":"x","needs":["logs.read"],"answer":{"seen":{"type":"bool"}},`+budget+`}`))
+	want(b+"0 start", b+"0 end cannot no_access")
+	r.result()
+	r.m.Start(taskFrame(idA, `{"task":7}`))
+	want(a+"0 start", a+"0 end failed template_refused")
 }
 
 func TestBudgetAndEnds(t *testing.T) {

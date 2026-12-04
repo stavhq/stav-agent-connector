@@ -4,6 +4,8 @@
 //	stav-agent-connector enrol                  once, as the connector's own OS user
 //	stav-agent-connector probe                  as the harness's OS user, at least once a day
 //	stav-agent-connector run                    the service, as the connector's own OS user
+//	stav-agent-connector pair                   as the connector's own OS user: let a person's computer watch
+//	stav-agent-connector devices                as the connector's own OS user: the paired computers
 //	stav-agent-connector runner … -- command    the runner in the box (HARNESS.md), as the harness's user
 //	stav-agent-connector version
 //
@@ -36,6 +38,7 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/config"
 	"github.com/stavhq/stav-agent-connector/internal/crossinglog"
 	"github.com/stavhq/stav-agent-connector/internal/definition"
+	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
 	"github.com/stavhq/stav-agent-connector/internal/harness"
 	"github.com/stavhq/stav-agent-connector/internal/link"
@@ -88,6 +91,10 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return cmdRun(ctx, args[1:], stderr, log)
 	case "probe":
 		return cmdProbe(ctx, args[1:], stdout, stderr)
+	case "pair":
+		return cmdPair(ctx, args[1:], stdout, stderr)
+	case "devices":
+		return cmdDevices(args[1:], stdout, stderr)
 	case "runner":
 		return cmdRunner(ctx, args[1:], stderr, log)
 	case "help", "-h", "--help":
@@ -104,12 +111,14 @@ func usage(w io.Writer) {
   stav-agent-connector enrol [--relay URL] [--config FILE] [--state-dir DIR]
   stav-agent-connector probe [--config FILE] [--state-dir DIR]
   stav-agent-connector run   [--relay URL] [--config FILE] [--state-dir DIR]
+  stav-agent-connector pair [--can-answer] [--config FILE] [--state-dir DIR]
+  stav-agent-connector devices [remove ID] [--config FILE] [--state-dir DIR]
   stav-agent-connector runner --listen IP:PORT|unix:///PATH --token-file FILE --tools FILE -- COMMAND [ARG …]
   stav-agent-connector version
 `)
 }
 
-// common holds what enrol and run share.
+// common holds what the commands share.
 type common struct {
 	def        *definition.Definition
 	cfg        *config.Config
@@ -123,11 +132,12 @@ type common struct {
 	timings task.Timings // zero outside tests
 }
 
-func load(fs *flag.FlagSet, args []string, stderr io.Writer, withRelay bool) (*common, int) {
+// load reads the settings. service is for enrol and run, which also need the relay and the harness.
+func load(fs *flag.FlagSet, args []string, stderr io.Writer, service bool) (*common, int) {
 	cfgPath := fs.String("config", "", "settings file (default "+config.DefaultPath+", or STAV_AGENT_CONFIG)")
 	stateDir := fs.String("state-dir", "", "state directory (default from the settings, or STAV_AGENT_STATE_DIR)")
 	var relay *string
-	if withRelay {
+	if service {
 		relay = fs.String("relay", "", "relay URL (default "+config.DefaultRelayURL+", or STAV_AGENT_RELAY_URL)")
 	}
 	if err := fs.Parse(args); err != nil {
@@ -156,7 +166,7 @@ func load(fs *flag.FlagSet, args []string, stderr io.Writer, withRelay bool) (*c
 		fmt.Fprintln(stderr, err)
 		return nil, exitError
 	}
-	if withRelay {
+	if service {
 		if c.relay, err = config.RelayFrom(*relay, cfg); err != nil {
 			fmt.Fprintln(stderr, err)
 			return nil, exitError
@@ -170,7 +180,7 @@ func load(fs *flag.FlagSet, args []string, stderr io.Writer, withRelay bool) (*c
 		fmt.Fprintln(stderr, err)
 		return nil, exitError
 	}
-	if cfg.HarnessURL != "" {
+	if service && cfg.HarnessURL != "" {
 		token := ""
 		if cfg.HarnessTokenFile != "" {
 			if token, err = harness.ReadToken(cfg.HarnessTokenFile); err != nil {
@@ -441,13 +451,17 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer, log *slog.Logg
 func (c *common) serve(ctx context.Context, dir *state.Dir, decide link.Decider, log *slog.Logger) error {
 	crossings := crossinglog.New(dir.Path)
 	proxy := meter.New(c.cfg.GatewayURL, version, dir.StavKey, dir.Key, log)
+	steps := feed.New()
+	proxy.SetFeed(steps)
 	tasks, err := task.New(task.Options{Def: c.def, Dir: dir, Crossings: crossings, Log: log, Runner: c.runner, Proxy: proxy,
-		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Timings: c.timings})
+		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Feed: steps, Timings: c.timings})
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
-	defer stop()
+	watched := make(chan struct{})
+	defer func() { stop(); <-watched }()
+	go func() { defer close(watched); c.watch(ctx, dir, steps, log) }()
 	proxyFailed := make(chan error, 1)
 	if c.runner != nil {
 		l, err := net.Listen("tcp", c.cfg.ModelProxyListen)

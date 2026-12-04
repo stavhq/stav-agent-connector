@@ -22,9 +22,8 @@ var (
 
 // checkRequest reads a request body strictly and refuses what would make the model provider act:
 // run a tool, or fetch an address. Either is a way for data to leave past the connector. Every
-// rule lists what may pass, so something new is refused until it is known. It returns the body to
-// send, written from the tree that was checked, with the task's salt in it.
-func checkRequest(surface string, raw []byte, salt string) ([]byte, error) {
+// rule lists what may pass, so something new is refused until it is known.
+func checkRequest(surface string, raw []byte) (*strictjson.Object, error) {
 	tree, err := strictjson.Parse(raw)
 	if err != nil {
 		return nil, errBadRequest
@@ -70,6 +69,12 @@ func checkRequest(surface string, raw []byte, salt string) ([]byte, error) {
 	default:
 		return nil, errBadRequest
 	}
+	return o, nil
+}
+
+// writeRequest returns the body to send, written from the tree that was checked, with the task's
+// salt in it.
+func writeRequest(surface string, o *strictjson.Object, salt string) ([]byte, error) {
 	if err := addSalt(surface, o, salt); err != nil {
 		return nil, err
 	}

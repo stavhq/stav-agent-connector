@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/stavhq/stav-agent-connector/internal/definition"
+	"github.com/stavhq/stav-agent-connector/internal/passkey"
 	"github.com/stavhq/stav-agent-connector/internal/state"
 	"github.com/stavhq/stav-agent-connector/internal/strictjson"
 )
@@ -29,6 +30,9 @@ const DefaultPath = "/etc/stav-agent-connector/config.json"
 // DefaultRelayURL is where the connector connects unless the settings, STAV_AGENT_RELAY_URL or
 // --relay say otherwise.
 const DefaultRelayURL = "wss://relay.stav.ai/agent"
+
+// DefaultPortalURL is where a person makes and uses the passkey of a paired computer (WATCH.md).
+const DefaultPortalURL = "https://stav.ai"
 
 const maxConfigBytes = 1 << 20
 
@@ -85,6 +89,7 @@ type File struct {
 	ProbeResultFile string   `json:"probe_result_file"`
 	EgressHosts     []Host   `json:"egress_hosts,omitempty"`
 	PostgresDSNEnv  string   `json:"postgres_dsn_env,omitempty"`
+	PortalURL       string   `json:"portal_url,omitempty"`
 
 	// How the connector runs tasks (HARNESS.md). Without harness_url it runs none.
 	HarnessURL       string `json:"harness_url,omitempty"`
@@ -103,6 +108,7 @@ type Config struct {
 	HarnessUser     string
 	ProbeResultFile string
 	PostgresDSNEnv  string
+	Portal          passkey.Site
 
 	// Empty when the connector runs no tasks.
 	HarnessURL       string
@@ -207,6 +213,15 @@ func Parse(raw []byte, def *definition.Definition) (*Config, error) {
 		return nil, errors.New("postgres_dsn_env must be an environment variable name (A-Z, 0-9, _)")
 	}
 
+	if f.PortalURL == "" {
+		f.PortalURL = DefaultPortalURL
+	}
+	portal, err := passkey.NewSite(f.PortalURL)
+	if err != nil {
+		return nil, fmt.Errorf("portal_url: %w", err)
+	}
+	c.Portal = portal
+
 	if err := c.harnessSettings(f); err != nil {
 		return nil, err
 	}
@@ -309,6 +324,17 @@ func CheckRelayURL(raw string) error {
 		return fmt.Errorf("relay URL %q: ws:// (no TLS) is allowed only to a loopback address", raw)
 	}
 	return fmt.Errorf("relay URL %q is not a ws:// or wss:// URL", raw)
+}
+
+// WatchURL is the relay's other address, for paired computers: the last part of the path is "watch"
+// in place of "agent". It is never a setting of its own.
+func WatchURL(relay string) (string, error) {
+	u, err := url.Parse(relay)
+	if err != nil || !strings.HasSuffix(u.Path, "/agent") {
+		return "", errors.New("the relay URL does not end in /agent")
+	}
+	u.Path, u.RawPath = strings.TrimSuffix(u.Path, "agent")+"watch", ""
+	return u.String(), nil
 }
 
 // ResolveUID turns a user name or a numeric uid into a uid.

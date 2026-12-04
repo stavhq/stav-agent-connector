@@ -17,6 +17,7 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/codeindex"
 	"github.com/stavhq/stav-agent-connector/internal/crossinglog"
 	"github.com/stavhq/stav-agent-connector/internal/definition"
+	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
 	"github.com/stavhq/stav-agent-connector/internal/harness"
 	"github.com/stavhq/stav-agent-connector/internal/meter"
@@ -60,6 +61,8 @@ type Options struct {
 	Access func(context.Context) (access.Set, error)
 	// Index is the code index of the last hello; nil when there is none.
 	Index func() *codeindex.Index
+	// Feed is told when a task starts and ends; nil when nobody can watch. The proxy has the same.
+	Feed *feed.Feed
 
 	Timings Timings
 }
@@ -215,6 +218,17 @@ func (o outcome) String() string {
 	return o.cannot + o.failed
 }
 
+// state is the result frame's state.
+func (o outcome) state() string {
+	switch {
+	case o.done != nil:
+		return "done"
+	case o.cannot != "":
+		return "cannot"
+	}
+	return "failed"
+}
+
 func failed(code string) outcome { return outcome{failed: code} }
 func spent(part string) outcome  { return outcome{cannot: "budget", part: part} }
 
@@ -224,17 +238,20 @@ func (m *Manager) run(j *job, in frames.Incoming) {
 		return
 	}
 	m.o.Log.Info("task_accepted", "task_id", j.id)
+	m.o.Feed.Start(j.id)
 	w := &work{m: m, j: j, counted: meter.NewTask(j.id, 0, 0), rep: report.Report{TaskID: j.id, Started: j.started.UTC(), Outputs: []string{}}}
 	out := w.do(in)
 	c := w.counters()
 	f, err := build(j.id, out, c)
 	if err != nil {
 		m.o.Log.Error("result_not_built", "task_id", j.id, "error", err.Error())
+		out = failed(codeAgentFailed)
 		if f, err = frames.BuildFailed(j.id, codeAgentFailed, c); err != nil {
 			f, _ = frames.BuildFailed(j.id, codeAgentFailed)
 		}
 	}
 	m.final(f)
+	m.o.Feed.End(j.id, out.state(), out.cannot+out.failed)
 	w.rep.Ended, w.rep.Result = time.Now().UTC(), out.String()
 	if err := report.Write(m.o.Dir.Path, w.rep); err != nil {
 		m.o.Log.Error("report_not_written", "task_id", j.id, "error", err.Error())

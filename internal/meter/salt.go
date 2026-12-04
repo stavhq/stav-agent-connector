@@ -292,11 +292,21 @@ type hider struct {
 }
 
 func (h *hider) next(b []byte) []byte {
-	all := bytes.ReplaceAll(append(h.held, b...), []byte(h.salt), bytes.Repeat([]byte("0"), len(h.salt)))
-	keep := min(len(all), len(h.salt)-1)
-	for !strings.HasPrefix(h.salt, string(all[len(all)-keep:])) {
-		keep--
-	}
+	all := hide(append(h.held, b...), h.salt)
+	keep := saltStart(all, h.salt)
 	h.held = bytes.Clone(all[len(all)-keep:])
 	return all[:len(all)-keep]
+}
+
+func hide(b []byte, salt string) []byte {
+	return bytes.ReplaceAll(b, []byte(salt), bytes.Repeat([]byte("0"), len(salt)))
+}
+
+// saltStart returns how many bytes at the end of b may be the start of the salt.
+func saltStart(b []byte, salt string) int {
+	keep := min(len(b), len(salt)-1)
+	for !strings.HasPrefix(salt, string(b[len(b)-keep:])) {
+		keep--
+	}
+	return keep
 }

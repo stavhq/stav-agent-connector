@@ -105,7 +105,9 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
+	tap := p.tap(run.task, surface)
 	if run.task.spent() {
+		tap.refused("task_budget_spent")
 		refuse(w, http.StatusPaymentRequired, "task_budget_spent")
 		return
 	}
@@ -122,21 +124,31 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var big *http.MaxBytesError
 		if errors.As(err, &big) {
+			tap.refused("too_large")
 			refuse(w, http.StatusRequestEntityTooLarge, "too_large")
 		} else {
+			tap.refused("bad_request")
 			refuse(w, http.StatusBadRequest, "bad_request")
 		}
 		return
 	}
 	_ = rc.SetReadDeadline(time.Time{})
-	body, err := checkRequest(surface, raw, run.task.salt)
+	var body []byte
+	o, err := checkRequest(surface, raw)
+	if err == nil {
+		tap.request(o)
+		body, err = writeRequest(surface, o, run.task.salt)
+	}
 	if err != nil {
+		tap.refused(err.Error())
 		p.log.Warn("model_call_refused", "task_id", run.task.id, "surface", surface, "code", err.Error())
 		refuse(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	tap.sent()
 	resp, err := p.send(run, surface, r.Header, body)
 	if err != nil {
+		tap.refused("gateway_unreachable")
 		if run.ctx.Err() != nil {
 			run.task.lost()
 		}
@@ -145,7 +157,7 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
-	p.answer(w, rc, run, surface, resp)
+	p.answer(w, rc, run, surface, resp, tap)
 }
 
 // send makes the call to the gateway. body is final here: these are the exact bytes that go out,
@@ -191,7 +203,7 @@ func passBack(name string) bool {
 
 // answer passes the answer on as it comes and counts it. It reads to the end even when the harness
 // has gone.
-func (p *Proxy) answer(w http.ResponseWriter, rc *http.ResponseController, run *run, surface string, resp *http.Response) {
+func (p *Proxy) answer(w http.ResponseWriter, rc *http.ResponseController, run *run, surface string, resp *http.Response, tap *tap) {
 	for k, v := range resp.Header {
 		if passBack(k) {
 			w.Header()[k] = v
@@ -217,6 +229,7 @@ func (p *Proxy) answer(w http.ResponseWriter, rc *http.ResponseController, run *
 			gone = true
 		}
 	}
+	tap.begin(read.sse && resp.StatusCode < 300)
 	hide := hider{salt: run.task.salt}
 	var err error
 	for err == nil {
@@ -226,13 +239,17 @@ func (p *Proxy) answer(w http.ResponseWriter, rc *http.ResponseController, run *
 			continue
 		}
 		read.feed(buf[:n])
-		write(hide.next(buf[:n]))
+		b := hide.next(buf[:n])
+		write(b)
+		tap.answer(b)
 	}
 	write(hide.held)
+	tap.answer(hide.held)
 	if !gone {
 		_ = rc.SetWriteDeadline(time.Time{})
 	}
 
+	tap.end(resp.StatusCode)
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		p.log.Info("model_call", "task_id", run.task.id, "surface", surface, "status", resp.StatusCode)
 		return
@@ -243,6 +260,7 @@ func (p *Proxy) answer(w http.ResponseWriter, rc *http.ResponseController, run *
 	}
 	u := read.usage(surface, resp.Header)
 	counted := run.task.add(u)
+	tap.usage(u)
 	p.log.Info("model_call", "task_id", run.task.id, "surface", surface, "status", resp.StatusCode,
 		"input_tokens", u.in, "output_tokens", u.out, "cost_known", counted)
 }

@@ -9,20 +9,25 @@ get a small, counted answer back, but it never sees the data.
 request goes to the Stav gateway (`gateway_url`) and on to the Inference Provider of that model. It
 holds what the harness wrote in it, and that can be your data.
 
+**A paired computer is something else too.** You can let a person watch the agent live from their own
+computer (§ Let a person watch). What they see can hold your data. It is encrypted from this machine
+to that computer, so Stav carries it and cannot read it, and nothing of it goes to the broker or to a
+coding agent. Without a paired computer and without a pairing code, that connection does not exist.
+
 The contract between the connector and Stav is [`PROTOCOL.md`](PROTOCOL.md). If the code and that
 file disagree, the code is wrong. How the connector talks to your agent program, the **harness**, is
-in [`HARNESS.md`](HARNESS.md).
+in [`HARNESS.md`](HARNESS.md). How a paired computer watches the agent is in [`WATCH.md`](WATCH.md).
 
 ## Status
 
-**P2: the connector enrols, connects and runs tasks.** Without `harness_url` it only connects, and
+**The connector enrols, connects and runs tasks, and a person can watch them.** Without `harness_url` it only connects, and
 a task fails at once with `agent_unreachable`.
 
 There is no release yet. Build it from this source.
 
 What works today:
 
-- `enrol`, `run`, `probe`, `runner` and `version`;
+- `enrol`, `run`, `probe`, `pair`, `devices`, `runner` and `version`;
 - the connection to Stav: handshake, hello or stop, keep-alive, reconnect with jitter;
 - the setup checks before the agent goes online;
 - tasks, one at a time: the checks on the task, the harness's run and one repair run, the checks on
@@ -31,6 +36,7 @@ What works today:
   gateway takes the agent's key only with that signature and while the task runs;
 - the contract both sides share: the protocol, definition 1, the bit counts, the signature checks
   and their test vectors;
+- paired computers: a person watches the running task from their own computer, and only watches;
 - the signed lists: the agent is online only while Stav's signed definition is valid (§ The signed
   lists).
 
@@ -130,6 +136,43 @@ when its budget is spent.
 - **On Linux** the runner also ends processes that left their session. On macOS it cannot find
   those, so use macOS for tries only.
 
+## Let a person watch
+
+`pair` makes a code for one computer. Run it as the connector's own user, while the connector runs:
+
+```bash
+sudo -u stav-agent-connector stav-agent-connector pair
+```
+
+In a container:
+
+```bash
+docker exec -it <name> /usr/bin/stav-agent-connector pair
+```
+
+1. The command shows a code. It works once, for 10 minutes. Whoever has it can pair a computer, so
+   give it only to the person, and never where a coding agent can read it.
+2. On their own computer the person runs `stav agent pair <agent>`, types the code and makes a
+   passkey. The command here then shows the name of the paired computer and ends. Ctrl-C ends the
+   code.
+3. The person runs `stav agent watch <agent>`, and uses the passkey each time.
+
+- **The person also needs the right at Stav.** The computer must be on this machine's list, and
+  Stav must let the person in. Stav alone cannot add a computer.
+- **`--can-answer`** lets the computer also answer the agent's questions, when a later version can ask
+  them. Without it the computer only watches.
+- **`devices`** shows the paired computers: id, name, when, and if it may answer. The ids are this
+  connector's own.
+- **`devices remove <id>`** removes one. If it is watching, that ends within seconds.
+- **A new enrolment removes them all.** At most 50 computers can be paired.
+- If you start `run` with `--config` or `--state-dir`, give `pair` and `devices` the same.
+
+What the person sees is what the harness sent to the model and got back, not a tool's raw output. A
+view ends 8 hours after the passkey was used. `WATCH.md` § 8 says what this does not stop.
+
+**After an upgrade from a version without `pair`,** run the setup checks once (§ Install on Linux with systemd, step 3). The
+agent waits offline until then, because the older result does not cover the new key file.
+
 ## In a container
 
 Build the `Dockerfile`. It runs as uid 65532. Mount the settings file, the
@@ -156,7 +199,8 @@ file permissions, and a file that is not there proves nothing.
 | `model_proxy_listen` | Where the model proxy listens: a loopback or private `ip:port`. Default `127.0.0.1:8700` |
 | `model_proxy_url` | The proxy's address as the harness sees it, when that is another one |
 | `gateway_url` | Where the signed lists are read and model calls go. Default `https://api.stav.ai` |
-| `relay_url` | Default `wss://relay.stav.ai/agent` |
+| `relay_url` | Default `wss://relay.stav.ai/agent`. It must end in `/agent`: paired computers use the same address with `/watch` |
+| `portal_url` | Stav's portal, where a person makes and uses the passkey of a paired computer. Default `https://stav.ai`. Only a passkey from exactly this address is taken |
 
 `--config` or `STAV_AGENT_CONFIG` names another settings file, `--state-dir` or
 `STAV_AGENT_STATE_DIR` another state directory, and `--relay` or `STAV_AGENT_RELAY_URL` another
@@ -170,7 +214,8 @@ the result shows one of these, the agent stops with the reason `setup_check`:
 
 - **Network:** the harness's user reached the open web, the Stav portal, or a place a coding agent
   can read (GitHub, Slack, Jira, …) whose read code is not in `access`.
-- **Files:** the harness's user could open the connector's key files, or they were not there.
+- **Files:** the harness's user could open the connector's key files (`key.seed`, `stav.key`,
+  `watch.key`), or they were not there.
 - **PostgreSQL:** the login role, or a role it can switch to, is a superuser, is in
   `pg_read_server_files` or `pg_execute_server_program`, or may use `dblink`, `lo_import`,
   `lo_export`, a foreign-data wrapper or a foreign server.
@@ -200,10 +245,15 @@ All in `state_dir`, mode 0600. The harness's user cannot read them. None of them
 
 | File | Holds |
 |---|---|
-| `crossings.jsonl` | Every frame that crossed between Stav and this machine after the handshake: the time, the direction, the size, the SHA-256 and the exact text. A line is written before its frame is sent. A new file each day, kept 90 days. Read this to check what went to the broker, and so to the coding agent. Model calls are not in it |
+| `crossings.jsonl` | Every frame that crossed between Stav's broker and this machine after the handshake: the time, the direction, the size, the SHA-256 and the exact text. A line is written before its frame is sent. A new file each day, kept 90 days. Read this to check what went to the broker, and so to the coding agent. Model calls are not in it, and neither is what a paired computer sees |
 | `reports/<task id>.json` | What the harness was told and everything it wrote, for a person here. **It can hold your data.** Kept 90 days |
 | `outbox.json` | The frames of the last task. They are sent again after a reconnect or a restart |
 | `signed.json` | The last good signed lists, and every version ever withdrawn. Do not delete it: the connector would forget a withdrawal |
+| `watch.key` | The connector's key for paired computers. Made when the first computer connects |
+| `devices.json` | The paired computers: name, person, public keys. If it cannot be read, nobody may watch |
+| `pairing.json` | While a pairing code is valid: the key made from it, never the code |
+
+The steps a paired computer sees are kept in memory only, and are gone when the next task starts.
 
 The connector's own log holds ids, codes and counts, never a task's words or a field's value.
 What your harness writes to its standard error goes to the runner unit's log as it is. It can hold your
@@ -224,6 +274,7 @@ data, so keep that log as safe as the data.
 ```
 PROTOCOL.md                 the contract
 HARNESS.md                  how the harness is run
+WATCH.md                    how a paired computer watches the agent
 definitions/v1.json         definition version "1" (its id is the SHA-256 of these exact bytes)
 definitions/embed.go        the definition files, embedded byte for byte
 internal/strictjson         a JSON reader that refuses repeated keys and loose numbers
@@ -239,6 +290,10 @@ internal/probe              the setup checks
 internal/frames             the frames sent and read
 internal/link               the connection: handshake, close codes, keep-alive, reconnect
 internal/backoff            the waits between connections
+internal/watch              the second connection: pairing, the passkey check, live views
+internal/watchwire          the pairing code, the encryption and the 5-byte head
+internal/passkey            the checks on a passkey's answer
+internal/feed               the running task's steps, in memory
 internal/codeindex          the code index file
 internal/template           the checks on a task
 internal/answer             the checks on an answer's fields
@@ -254,15 +309,16 @@ cmd/stav-agent-connector    the connector
 cmd/stav-agent-sign         the signing tool
 signed                      the signed key list and definitions, and the withdrawn versions
 packaging                   systemd units and example settings
-testdata/vectors            bits.json, frames.json, request.json and trust.json, shared with the Stav side
+testdata/vectors            bits.json, frames.json, request.json, trust.json and watch.json, shared with the Stav side
 ```
 
 ## Tests
 
-Go 1.27. Two direct dependencies, both only in the connector:
-[`coder/websocket`](https://github.com/coder/websocket) for the connection and
-[`jackc/pgx`](https://github.com/jackc/pgx) for the PostgreSQL role check. The contract packages
-and the signing tool use the standard library only.
+Go 1.27. Three direct dependencies, all only in the connector:
+[`coder/websocket`](https://github.com/coder/websocket) for the connections,
+[`jackc/pgx`](https://github.com/jackc/pgx) for the PostgreSQL role check and
+[`flynn/noise`](https://github.com/flynn/noise) for the encryption to a paired computer. The contract
+packages of `PROTOCOL.md` and the signing tool use the standard library only.
 
 ```bash
 gofmt -l .                       # prints nothing

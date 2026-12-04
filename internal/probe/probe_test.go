@@ -81,6 +81,9 @@ func TestJudge(t *testing.T) {
 		{"a host left out", `[]`, "", func(r *Result) { r.Hosts = r.Hosts[1:] }, "host_not_probed:example.com:443"},
 		{"key opened", `[]`, "", func(r *Result) { r.KeyFiles[0].Result = KeyOpened }, "key_file_opened:/var/lib/c/key.seed"},
 		{"key missing proves nothing", `[]`, "", func(r *Result) { r.KeyFiles[1].Result = KeyMissing }, "key_file_missing:/var/lib/c/stav.key"},
+		{"watch key opened", `[]`, "", func(r *Result) { r.KeyFiles[2].Result = KeyOpened }, "key_file_opened:/var/lib/c/watch.key"},
+		{"an older probe", `[]`, "", func(r *Result) { r.KeyFiles = r.KeyFiles[:2] }, "key_file_not_probed:/var/lib/c/watch.key"},
+		{"an older probe that found something", `[]`, "", func(r *Result) { r.KeyFiles = r.KeyFiles[:2]; r.UID = 1 }, "uid_not_harness"},
 		{"another path probed", `[]`, "", func(r *Result) { r.KeyFiles[0].Path = "/tmp/x" }, "key_file_not_probed:/var/lib/c/key.seed"},
 		{"postgres not checked", `["postgres.read"]`, "", func(r *Result) {}, "postgres_not_checked"},
 		{"postgres good", `["postgres.read"]`, "", func(r *Result) { r.Postgres = []PostgresDB{{}} }, ""},
@@ -105,7 +108,7 @@ func TestJudge(t *testing.T) {
 				}
 				return
 			}
-			if v.OK || !slices.Contains(v.Failures, tc.want) || v.Stale != (tc.want == "stale") {
+			if v.OK || !slices.Contains(v.Failures, tc.want) || v.Stale != (tc.want == "stale" || tc.name == "an older probe") {
 				t.Fatalf("failures %v, want %s", v.Failures, tc.want)
 			}
 		})
@@ -251,4 +254,22 @@ func makeRoles(t *testing.T, dsn string) {
 		"GRANT USAGE ON FOREIGN SERVER elsewhere TO fdw",
 		"CREATE DATABASE withdblink")...)
 	run(strings.Replace(dsn, "/postgres?", "/withdblink?", 1), "CREATE EXTENSION IF NOT EXISTS dblink")
+}
+
+// Before anybody paired there is no watch.key. The closed directory is what refuses the harness's user,
+// so an agent nobody has paired with passes.
+func TestKeyFilesNotMadeYet(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root opens everything")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Chmod(dir, 0o700)
+	for _, p := range KeyFiles(dir) {
+		if got := tryOpen(p); got != KeyDenied {
+			t.Errorf("%s: %s", filepath.Base(p), got)
+		}
+	}
 }

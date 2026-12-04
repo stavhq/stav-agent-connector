@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
 )
 
@@ -45,9 +46,16 @@ type Proxy struct {
 	slots    chan struct{}
 	waitCall time.Duration
 
+	feed     *feed.Feed
+	tapFault sync.Once
+
 	mu  sync.Mutex
 	run *run
 }
+
+// SetFeed makes the proxy tell f what the harness and the model say to each other. Call it before
+// the first run.
+func (p *Proxy) SetFeed(f *feed.Feed) { p.feed = f }
 
 // New makes a proxy for a checked gateway origin. stavKey reads the agent's Stav key, signKey the
 // connector's own key, which signs every call.
@@ -62,6 +70,7 @@ type Task struct {
 	maxTokens int64
 	maxCost   *big.Rat
 	salt      string // see salt.go; never logged, never given to the harness
+	said      *said
 
 	mu       sync.Mutex
 	calls    int64
@@ -75,7 +84,7 @@ type Task struct {
 
 // NewTask starts a task's counters. The limits are the task's budget.
 func NewTask(id string, tokens, costMicro int64) *Task {
-	return &Task{id: id, maxTokens: tokens, maxCost: big.NewRat(costMicro, 1_000_000), salt: newSalt(),
+	return &Task{id: id, maxTokens: tokens, maxCost: big.NewRat(costMicro, 1_000_000), salt: newSalt(), said: newSaid(),
 		cost: new(big.Rat), over: make(chan struct{})}
 }
 

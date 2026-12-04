@@ -69,6 +69,36 @@ func TestRelayURL(t *testing.T) {
 	}
 }
 
+func TestWatchURL(t *testing.T) {
+	for in, want := range map[string]string{
+		DefaultRelayURL:                "wss://relay.stav.ai/watch",
+		"ws://127.0.0.1:9/agent":       "ws://127.0.0.1:9/watch",
+		"wss://r.example:8443/a/agent": "wss://r.example:8443/a/watch",
+		"wss://r.example":              "",
+		"wss://r.example/agent/":       "",
+		"wss://agent":                  "",
+		"wss://r.example/my-agent":     "",
+	} {
+		if got, err := WatchURL(in); got != want || (err == nil) != (want != "") {
+			t.Errorf("%s: %q %v", in, got, err)
+		}
+	}
+}
+
+func TestPortalURL(t *testing.T) {
+	for in, want := range map[string]string{
+		``:                                       "https://stav.ai",
+		`"portal_url":"https://portal.example",`: "https://portal.example",
+		`"portal_url":"http://portal.example",`:  "",
+		`"portal_url":"https://stav.ai/app",`:    "",
+	} {
+		c, err := parse(t, `{"access":[],`+in+base+`}`)
+		if (err == nil) != (want != "") || err == nil && c.Portal.Origin != want {
+			t.Errorf("%s: %+v %v", in, c, err)
+		}
+	}
+}
+
 func TestBuiltInReadCodesAreOnTheDefinition(t *testing.T) {
 	def, _ := definition.V1()
 	codes := PlaceReadCodes(def)

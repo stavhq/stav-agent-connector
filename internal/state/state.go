@@ -31,17 +31,22 @@ const (
 	RefusedFile     = "refused"          // Stav refused this credential for good
 	OutboxFile      = "outbox.json"      // the frames of the last task, to send again after a hello
 	SignedFile      = "signed.json"      // the last good signed lists, and what was ever withdrawn
+	WatchKeyFile    = "watch.key"        // the connector's X25519 key for paired computers
+	DevicesFile     = "devices.json"     // the paired computers
+	PairingFile     = "pairing.json"     // the key of the pairing code that is valid now
 )
 
 // DefaultDir is the state directory when no flag or environment variable names another.
 const DefaultDir = "/var/lib/stav-agent-connector"
 
-// maxFile bounds every read but the outbox, which holds up to three frames, and the signed lists,
-// which hold a whole bundle as a JSON string: no other state file is anywhere near this.
+// maxFile bounds every read but the outbox, which holds up to three frames, the signed lists,
+// which hold a whole bundle as a JSON string, and the paired computers: no other state file is anywhere near this.
 const (
 	maxFile   = 4096
 	maxOutbox = 256 << 10
 	maxSigned = 2 << 20
+	// MaxDevices computers with the longest passkeys.
+	maxDevicesFile = 256 << 10
 )
 
 // ErrNotEnrolled: no agent.json yet.
@@ -156,6 +161,8 @@ func (d *Dir) read(name string) ([]byte, error) {
 		max = maxOutbox
 	case SignedFile:
 		max = maxSigned
+	case DevicesFile:
+		max = maxDevicesFile
 	}
 	if info.Size() > max {
 		return nil, fmt.Errorf("%s is too large to be a state file", p)
@@ -320,13 +327,18 @@ func (d *Dir) Agent() (Agent, error) {
 
 // CommitEnrolment stores what a welcome after a token-mode auth carries, in this order: the Stav
 // key, the agent ids, then the pending seed becomes the key. It runs before the connector sends
-// any other frame (PROTOCOL.md § Connecting). It also clears an earlier refusal.
+// any other frame (PROTOCOL.md § Connecting). It also clears an earlier refusal and every paired
+// computer.
 func (d *Dir) CommitEnrolment(a Agent, stavKey string) error {
 	if !IDOK(a.AgentID) || !IDOK(a.TeamID) {
 		return errors.New("the welcome carried an invalid agent or workspace id")
 	}
 	if !StavKeyOK(stavKey) {
 		return errors.New("the welcome carried a value that is not a Stav key")
+	}
+	// First: a computer paired before must never meet the new credential.
+	if err := d.forgetWatch(); err != nil {
+		return err
 	}
 	kb := []byte(stavKey + "\n")
 	defer clear(kb)
