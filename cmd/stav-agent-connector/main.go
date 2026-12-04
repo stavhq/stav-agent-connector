@@ -440,7 +440,7 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer, log *slog.Logg
 // serve runs the agent: the link to the relay, the model proxy and the tasks.
 func (c *common) serve(ctx context.Context, dir *state.Dir, decide link.Decider, log *slog.Logger) error {
 	crossings := crossinglog.New(dir.Path)
-	proxy := meter.New(c.cfg.GatewayURL, version, dir.StavKey, log)
+	proxy := meter.New(c.cfg.GatewayURL, version, dir.StavKey, dir.Key, log)
 	tasks, err := task.New(task.Options{Def: c.def, Dir: dir, Crossings: crossings, Log: log, Runner: c.runner, Proxy: proxy,
 		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Timings: c.timings})
 	if err != nil {

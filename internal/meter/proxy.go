@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -154,6 +155,10 @@ func (p *Proxy) send(run *run, surface string, from http.Header, body []byte) (*
 	if err != nil {
 		return nil, err
 	}
+	priv, err := p.signKey()
+	if err != nil {
+		return nil, err
+	}
 	// The run's context, not the harness's connection: a harness that hangs up must not hide what a
 	// call costs.
 	req, err := http.NewRequestWithContext(run.ctx, http.MethodPost, p.gateway+surface, bytes.NewReader(body))
@@ -168,7 +173,10 @@ func (p *Proxy) send(run *run, surface string, from http.Header, body []byte) (*
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("User-Agent", "stav-agent-connector/"+p.version)
-	req.Header.Set("X-Stav-Run-Id", run.task.id)
+	now := time.Now().Unix()
+	req.Header.Set(HeaderRunID, run.task.id)
+	req.Header.Set(HeaderTimestamp, strconv.FormatInt(now, 10))
+	req.Header.Set(HeaderSignature, RequestSignature(priv, run.task.id, now, surface, body))
 	return p.client.Do(req)
 }
 

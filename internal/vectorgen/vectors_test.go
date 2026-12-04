@@ -18,7 +18,7 @@ var vectorsDir = filepath.Join("..", "..", "testdata", "vectors")
 // TestVectorsUpToDate regenerates the files in memory and fails if the committed files differ.
 // UPDATE_VECTORS=1 writes them instead.
 func TestVectorsUpToDate(t *testing.T) {
-	for name, gen := range map[string]func() ([]byte, error){"bits.json": Bits, "trust.json": Trust, "frames.json": Frames} {
+	for name, gen := range map[string]func() ([]byte, error){"bits.json": Bits, "trust.json": Trust, "frames.json": Frames, "request.json": Request} {
 		want, err := gen()
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)

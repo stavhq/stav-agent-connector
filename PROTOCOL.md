@@ -77,7 +77,7 @@ Close codes the broker uses:
 | 4000 | A newer connection for the same agent replaced this one | does not reconnect on this one |
 | 4001 | A frame failed check 2 | reconnects with jitter |
 | 4003 | The agent is stopped and waits for a person (after a `stop`, or turned off in the portal) | reconnects with jitter; the broker closes again with 4003 until a person turns the agent on |
-| 4002 | Not enabled: the workspace's `data_agents` gate or the relay switch is off, the never-capture rule is not live, or the broker has no signed list in force | reconnects with jitter, at most once a minute |
+| 4002 | Not enabled: the workspace's `data_agents` gate or the relay switch is off, the gateway's rules for agent keys are not live, or the broker has no signed list in force | reconnects with jitter, at most once a minute |
 | 4004 | Disconnected or removed by a person, or the credential is refused | does not reconnect with this credential; a new enrolment token is needed |
 
 Ids:
@@ -250,8 +250,8 @@ The relay sends it first. The connector answers within 20 s with one `auth` fram
 
 - `signature` is Ed25519 over `stav-agent-auth-v1`, one zero byte, then the 32 nonce bytes, made
   with the connector's own key. In token mode it proves the connector holds the key it enrols.
-  The context keeps this signature apart from every other the key makes (request signatures
-  from P3b use their own context).
+  The context keeps this signature apart from every other the key makes (§ Model calls
+  has its own).
 - `token` is the single-use enrolment token, valid for 1 hour from when it was made or
   re-issued.
 - `connector_version` matches `^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,4}$`.
@@ -274,7 +274,7 @@ The relay sends it first. The connector answers within 20 s with one `auth` fram
 Sent by the relay right before it closes the connection. `code` is one of `token_invalid`
 (unknown, used or expired token), `key_rejected` (unknown agent, wrong signature, or an agent
 that is not enrolled), `not_enabled` (the workspace's `data_agents` gate or the relay switch is
-off, the never-capture rule is not live, the broker has no signed list in force, or, at enrolment, the workspace cannot make the agent's
+off, the gateway's rules for agent keys are not live, the broker has no signed list in force, or, at enrolment, the workspace cannot make the agent's
 key now: `message` says why and the token stays unused), `stopped` (close 4003, § Frames), `removed` (the
 agent was removed or disconnected: the credential is refused for good), `protocol` (a bad frame
 or a bad order) and `internal`. After `token_invalid`, `key_rejected` or `removed` the connector
@@ -282,6 +282,35 @@ does not retry with the same credential.
 
 **Keep-alive.** Both sides send WebSocket pings every 20 s; 60 s without any frame closes the
 connection.
+
+## Model calls
+
+The agent's Stav key alone opens nothing. Every model call the connector's proxy sends to Stav's
+gateway carries the key, the task and a signature made with the connector's own key:
+
+```
+Authorization: Bearer <the agent's Stav key>
+X-Stav-Run-Id: <task id>
+X-Stav-Agent-Timestamp: <seconds since 1970, UTC>
+X-Stav-Agent-Signature: <base64 of 64 bytes>
+```
+
+- The timestamp is written as `^[1-9][0-9]{0,11}$`.
+- The signature is Ed25519 over `stav-agent-request-v1`, one zero byte, then these four lines, with
+  one newline between two lines and none after the last: the task id, the timestamp, the path of
+  the call (`/v1/chat/completions`, `/v1/messages` or `/v1/responses`) and the SHA-256 of the exact
+  body bytes in lowercase hex.
+- The call is a `POST` with no query string, and each of the three `X-Stav-` headers is sent once.
+
+The gateway takes such a key only when the signature verifies with the agent's enrolled public key,
+the timestamp is at most 300 seconds from its own clock, the task is one of this agent's that has
+been sent and has not ended, and the workspace has Sovereign Data Agents on. Anything else, and
+every other path, is `403 agent_task_required`; the answer does not say which check failed. A
+run id that is not 1 to 128 printable ASCII characters is `400 invalid_run_id`. When the gateway
+cannot check, it answers `503 policy_unavailable` and lets nothing through.
+
+A copy of a call can be sent again inside the 300 seconds, but only the same call, with the key,
+while the task is open. The clock of the connector's machine must be right to within 300 seconds.
 
 ## The task template
 
@@ -608,6 +637,8 @@ Both sides run the same vectors; a CI check keeps the copies identical.
   each check must give.
 - `testdata/vectors/trust.json`: signed key lists, definitions, revocation lists and bundles, made
   with test keys, with the answer each check must give.
+- `testdata/vectors/request.json`: signed model calls, with the gateway's answer: `ok`,
+  `bad_timestamp` (not written as above), `clock` (more than 300 seconds off) or `bad_signature`.
 
 A `bundle` case holds the file's text in `bundle`, and in `known` the versions the side was built
 with and their SHA-256. `expect.definitions` is the answer for each of them, `ok` or the code.

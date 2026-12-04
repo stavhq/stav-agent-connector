@@ -27,7 +27,8 @@ What works today:
 - the setup checks before the agent goes online;
 - tasks, one at a time: the checks on the task, the harness's run and one repair run, the checks on
   the answer, the budget, the result;
-- the model proxy, so the harness never holds the Stav key;
+- the model proxy, so the harness never holds the Stav key. It signs every model call, and the Stav
+  gateway takes the agent's key only with that signature and while the task runs;
 - the contract both sides share: the protocol, definition 1, the bit counts, the signature checks
   and their test vectors;
 - the signed lists: the agent is online only while Stav's signed definition is valid (§ The signed
@@ -118,6 +119,8 @@ when its budget is spent.
   a model with web search built in needs no tool to search. Leave such models out.
 - **Image, document and file addresses are refused** in a model call, because the provider would
   fetch them. Send the content itself.
+- **Keep the machine's clock right.** The gateway refuses a model call whose time is more than 5 minutes
+  from its own, and the task fails.
 - **Every answer must have a cost.** An answer without one, or one that was cut off, stops the task.
 - **Give `tool_calls` and `sub_agents` counts** through `STAV_COUNTS_FILE`, or those two limits do
   nothing.
@@ -251,7 +254,7 @@ cmd/stav-agent-connector    the connector
 cmd/stav-agent-sign         the signing tool
 signed                      the signed key list and definitions, and the withdrawn versions
 packaging                   systemd units and example settings
-testdata/vectors            bits.json, frames.json and trust.json, shared with the Stav side
+testdata/vectors            bits.json, frames.json, request.json and trust.json, shared with the Stav side
 ```
 
 ## Tests

@@ -8,6 +8,7 @@ package meter
 
 import (
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"log/slog"
@@ -38,6 +39,7 @@ type Proxy struct {
 	gateway  string
 	version  string
 	stavKey  func() (string, error)
+	signKey  func() (ed25519.PrivateKey, error)
 	client   *http.Client
 	log      *slog.Logger
 	slots    chan struct{}
@@ -47,9 +49,10 @@ type Proxy struct {
 	run *run
 }
 
-// New makes a proxy for a checked gateway origin. stavKey reads the agent's Stav key.
-func New(gateway, version string, stavKey func() (string, error), log *slog.Logger) *Proxy {
-	return &Proxy{gateway: gateway, version: version, stavKey: stavKey, client: newClient(), log: log,
+// New makes a proxy for a checked gateway origin. stavKey reads the agent's Stav key, signKey the
+// connector's own key, which signs every call.
+func New(gateway, version string, stavKey func() (string, error), signKey func() (ed25519.PrivateKey, error), log *slog.Logger) *Proxy {
+	return &Proxy{gateway: gateway, version: version, stavKey: stavKey, signKey: signKey, client: newClient(), log: log,
 		slots: make(chan struct{}, MaxParallel), waitCall: closeWait}
 }
 

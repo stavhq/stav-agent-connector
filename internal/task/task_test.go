@@ -5,6 +5,7 @@ package task
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -27,6 +28,7 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/harness"
 	"github.com/stavhq/stav-agent-connector/internal/meter"
 	"github.com/stavhq/stav-agent-connector/internal/state"
+	"github.com/stavhq/stav-agent-connector/internal/testkeys"
 )
 
 var (
@@ -142,7 +144,8 @@ func newRig(t *testing.T, do func(ctx context.Context, r harness.Request) harnes
 	r := &rig{t: t, run: &fakeRunner{do: do}, dir: dir, log: &bytes.Buffer{}, set: access.Set{Codes: []string{"postgres.read"}}}
 	runner := httptest.NewServer(r.run)
 	log := slog.New(slog.NewTextHandler(&lockedWriter{w: r.log}, nil))
-	proxy := meter.New(gw.URL, "1.2.3", func() (string, error) { return "key", nil }, log)
+	proxy := meter.New(gw.URL, "1.2.3", func() (string, error) { return "key", nil },
+		func() (ed25519.PrivateKey, error) { return testkeys.Private("connector"), nil }, log)
 	front := httptest.NewServer(proxy)
 	t.Cleanup(func() { gw.Close(); runner.CloseClientConnections(); runner.Close(); front.Close() })
 	r.opts = Options{Def: def, Dir: dir, Crossings: crossinglog.New(dir.Path), Log: log, Runner: harness.New(runner.URL, ""), Proxy: proxy,

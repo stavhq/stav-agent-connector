@@ -3,16 +3,21 @@ package meter
 import (
 	"bytes"
 	"context"
+	"crypto/ed25519"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/stavhq/stav-agent-connector/internal/testkeys"
 )
 
 const stavKey = "sk_stav_live_" + "TESTONLY_not_a_real_key_0000000000000000"
@@ -27,6 +32,8 @@ type rig struct {
 	key   string
 	end   func()
 	log   *bytes.Buffer
+
+	keyErr error // the connector's own key cannot be read
 
 	mu   sync.Mutex
 	last *http.Request
@@ -47,7 +54,8 @@ func newRig(t *testing.T, tokens, costMicro int64, gateway http.HandlerFunc) *ri
 		gateway(w, req)
 	}))
 	t.Cleanup(gw.Close)
-	r.proxy = New(gw.URL, "1.2.3", func() (string, error) { return stavKey, nil }, slog.New(slog.NewTextHandler(r.log, nil)))
+	r.proxy = New(gw.URL, "1.2.3", func() (string, error) { return stavKey, nil },
+		func() (ed25519.PrivateKey, error) { return testkeys.Private("connector"), r.keyErr }, slog.New(slog.NewTextHandler(r.log, nil)))
 	r.proxy.waitCall = 50 * time.Millisecond
 	srv := httptest.NewServer(r.proxy)
 	t.Cleanup(srv.Close)
@@ -265,6 +273,9 @@ func TestWhatTheGatewayGets(t *testing.T) {
 	if h.Get("Authorization") != "Bearer "+stavKey || h.Get("X-Stav-Run-Id") != taskID || h.Get("User-Agent") != "stav-agent-connector/1.2.3" {
 		t.Fatal(h)
 	}
+	if h.Get(HeaderSignature) != RequestSignature(testkeys.Private("connector"), taskID, sentAt(t, h), surfaceChat, []byte(r.body)) {
+		t.Fatal("the signature is not over the bytes that went out")
+	}
 	if len(h["X-Stav-Tags"])+len(h["Cookie"])+len(h["X-Api-Key"]) != 0 || r.last.URL.RawQuery != "" {
 		t.Fatal("more than the allowed headers went out", h, r.last.URL)
 	}
@@ -277,6 +288,23 @@ func TestWhatTheGatewayGets(t *testing.T) {
 	}
 	if strings.Contains(r.log.String(), "<b>") || strings.Contains(r.log.String(), r.key) || strings.Contains(r.log.String(), "TESTONLY") {
 		t.Fatal("words or a key in the log")
+	}
+}
+
+func sentAt(t *testing.T, h http.Header) int64 {
+	t.Helper()
+	at, err := strconv.ParseInt(h.Get(HeaderTimestamp), 10, 64)
+	if err != nil || time.Since(time.Unix(at, 0)).Abs() > time.Minute {
+		t.Fatalf("timestamp %q", h.Get(HeaderTimestamp))
+	}
+	return at
+}
+
+func TestACallThatCannotBeSignedIsNotSent(t *testing.T) {
+	r := newRig(t, 100, 1e6, answer("0.1", "EUR", chatUsage))
+	r.keyErr = errors.New("no key")
+	if code, body := r.post(surfaceChat, r.key, chat); code != http.StatusBadGateway || r.hits != 0 {
+		t.Fatal(code, body, r.hits)
 	}
 }
 
