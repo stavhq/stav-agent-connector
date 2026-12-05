@@ -10,10 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +36,7 @@ const (
 	// Split so the publish workflow's secret check does not match them.
 	testToken   = "sda_" + "TESTONLY_enrolment_token_not_real"
 	testAPIKey  = "sk_stav_live_" + "TESTONLY_not_a_real_key_0000000000000000"
+	newAPIKey   = "sk_stav_live_" + "TESTONLY_the_key_after_a_rotation_000000"
 	testAgentID = "00000000-0000-4000-8000-000000000001"
 	testTeamID  = "00000000-0000-4000-8000-000000000002"
 	helloFrame  = `{"type":"hello"}` // the fake relay only checks the type
@@ -571,7 +574,92 @@ func TestAChangedSetupReconnectsWhenIdle(t *testing.T) {
 	}
 }
 
-func TestKeyModeWelcomeWithAPIKeyIsRefused(t *testing.T) {
+// rotated is a key-mode welcome with a new Stav key.
+func rotated(agentID string) map[string]any {
+	w := welcome(false)
+	w["agent_id"], w["api_key"] = agentID, newAPIKey
+	return w
+}
+
+// files is the whole state directory, without the crossing log.
+func (h *harness) files(t *testing.T) map[string]string {
+	t.Helper()
+	entries, err := os.ReadDir(h.dir.Path)
+	if err != nil {
+		t.Error(err)
+	}
+	out := map[string]string{}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "crossings") {
+			continue
+		}
+		b, err := os.ReadFile(filepath.Join(h.dir.Path, e.Name()))
+		if err != nil {
+			t.Error(err)
+		}
+		out[e.Name()] = string(b)
+	}
+	return out
+}
+
+// A person rotates the key while a task is under way: 1012 and no error frame, the same credential
+// again, and the new key is on the disk before anything else is sent. Nothing else changes.
+func TestRotatedKeyIsStoredBeforeTheHello(t *testing.T) {
+	var h *harness
+	var before, after map[string]string
+	r := newRelay(t, func(ctx context.Context, n int, c *websocket.Conn, auth map[string]any) {
+		switch {
+		case auth["mode"] == "token":
+			send(ctx, c, welcome(true))
+			readFrame(ctx, c)
+			readFrame(ctx, c)
+		case n == 2:
+			send(ctx, c, welcome(false))
+			readFrame(ctx, c)
+			c.Close(websocket.StatusServiceRestart, "")
+		case n == 3:
+			before = h.files(t)
+			send(ctx, c, rotated(testAgentID))
+			if f := readFrame(ctx, c); f["type"] != "hello" {
+				t.Errorf("first frame %v", f)
+			}
+			after = h.files(t)
+			c.Close(frames.CloseRefused, "") // ends Run
+		}
+	})
+	h = enrol(t, r)
+	for name, text := range map[string]string{state.OutboxFile: "frames", state.DevicesFile: "computers", state.WatchKeyFile: "key"} {
+		if err := os.WriteFile(filepath.Join(h.dir.Path, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h.tasks.busy.Store(true)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	err := Run(ctx, h.opts(r.url(), helloDecider))
+	if !isRefused(err) || r.conns.Load() != 3 || len(h.waits) != 1 || h.waits[0] != time.Second {
+		t.Fatalf("%v, %d connections, waits %v", err, r.conns.Load(), h.waits)
+	}
+	if before[state.StavKeyFile] != testAPIKey+"\n" || after[state.StavKeyFile] != newAPIKey+"\n" {
+		t.Fatal("the new key was not stored before the hello")
+	}
+	delete(before, state.StavKeyFile)
+	delete(after, state.StavKeyFile)
+	if !maps.Equal(before, after) || len(after) != 5 {
+		t.Fatal("a rotation changed another file")
+	}
+	if ev := h.tasks.list(); strings.Contains(ev, "abort") {
+		t.Fatalf("the task was ended: %s", ev)
+	}
+	if n := strings.Count(h.logBuf.String(), `"msg":"key_renewed","agent_id":"`+testAgentID+`"}`); n != 1 {
+		t.Fatalf("key_renewed logged %d times", n)
+	}
+	h.assertNoSecrets(t, err)
+}
+
+// Stav made a newer key while this one was on its way: the hello gets `internal`. The connector keeps
+// its credential, waits longer each time, and takes the next key.
+func TestHelloWithAnOlderKeyIsTriedAgain(t *testing.T) {
 	r := newRelay(t, func(ctx context.Context, n int, c *websocket.Conn, auth map[string]any) {
 		if auth["mode"] == "token" {
 			send(ctx, c, welcome(true))
@@ -579,21 +667,82 @@ func TestKeyModeWelcomeWithAPIKeyIsRefused(t *testing.T) {
 			readFrame(ctx, c)
 			return
 		}
-		if n == 2 {
-			send(ctx, c, welcome(true)) // api_key in a key-mode welcome: not allowed
-			readFrame(ctx, c)
+		w := rotated(testAgentID)
+		if n < 4 {
+			w["api_key"] = testAPIKey
+		}
+		send(ctx, c, w)
+		readFrame(ctx, c)
+		if n < 4 {
+			send(ctx, c, map[string]any{"type": "error", "code": "internal", "message": "reconnect"})
+			c.Close(websocket.StatusInternalError, "internal")
 			return
 		}
-		c.Close(frames.CloseRefused, "")
+		c.Close(frames.CloseRefused, "") // ends Run
 	})
 	h := enrol(t, r)
+	o := h.opts(r.url(), helloDecider)
+	o.Backoff = &backoff.Backoff{Rand: func(n int64) int64 { return n - 1 }} // the longest wait
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	err := Run(ctx, h.opts(r.url(), helloDecider))
-	if !isRefused(err) || len(h.waits) != 1 {
-		t.Fatalf("err %v waits %v", err, h.waits)
+	err := Run(ctx, o)
+	if !isRefused(err) || r.conns.Load() != 4 || !slices.Equal(h.waits, []time.Duration{time.Second, 2 * time.Second}) {
+		t.Fatalf("%v, %d connections, waits %v", err, r.conns.Load(), h.waits)
+	}
+	if k, err := h.dir.StavKey(); err != nil || k != newAPIKey {
+		t.Fatal("the newest key was not stored")
 	}
 	h.assertNoSecrets(t, err)
+}
+
+// A key that is not stored is followed by no frame, so Stav makes another one.
+func TestRotatedKeyThatIsNotStored(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes everywhere")
+	}
+	for name, w := range map[string]map[string]any{
+		"read-only":     rotated(testAgentID),
+		"another agent": rotated("00000000-0000-4000-8000-000000000009"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			var h *harness
+			r := newRelay(t, func(ctx context.Context, n int, c *websocket.Conn, auth map[string]any) {
+				switch {
+				case auth["mode"] == "token":
+					send(ctx, c, welcome(true))
+					readFrame(ctx, c)
+					readFrame(ctx, c)
+				case n == 2:
+					if name == "read-only" {
+						os.Chmod(h.dir.Path, 0o500)
+						defer os.Chmod(h.dir.Path, 0o700)
+					}
+					send(ctx, c, w)
+					if f := readFrame(ctx, c); f != nil {
+						t.Errorf("sent %v", f)
+					}
+					if k, err := h.dir.StavKey(); err != nil || k != testAPIKey {
+						t.Error("the key before is gone")
+					}
+				case n == 3:
+					send(ctx, c, rotated(testAgentID))
+					readFrame(ctx, c)
+					c.Close(frames.CloseRefused, "")
+				}
+			})
+			h = enrol(t, r)
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			err := Run(ctx, h.opts(r.url(), helloDecider))
+			if !isRefused(err) || r.conns.Load() != 3 {
+				t.Fatalf("%v, %d connections", err, r.conns.Load())
+			}
+			if k, err := h.dir.StavKey(); err != nil || k != newAPIKey {
+				t.Fatal("the next one was not stored")
+			}
+			h.assertNoSecrets(t, err)
+		})
+	}
 }
 
 func TestMalformedWelcomeNeverLeaksTheKey(t *testing.T) {

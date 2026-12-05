@@ -74,6 +74,7 @@ Close codes the broker uses:
 
 | Code | Means | The connector |
 |---|---|---|
+| 1012 | A person rotated the agent's Stav key: the old one is refused and a new one waits. No `error` frame comes before it | reconnects with jitter, with the same credential. The next `welcome` carries the new key (§ Connecting) |
 | 4000 | A newer connection for the same agent replaced this one | does not reconnect on this one |
 | 4001 | A frame failed check 2 | reconnects with jitter |
 | 4003 | The agent is stopped and waits for a person (after a `stop`, or turned off in the portal) | reconnects with jitter; the broker closes again with 4003 until a person turns the agent on |
@@ -138,10 +139,16 @@ Exactly these five types. The first frame on a connection is `hello` or `stop`.
  "input_tokens": 5120, "output_tokens": 830, "cost_micro": 4200, "currency": "NOK"}
 ```
 
-- `waiting`: `null` while the task runs, else one of the definition's `waiting_reasons`. The
-  broker pauses the task's deadline while it is not `null`. **Until the person's channel exists, a
-  connector always sends `null`** and the broker refuses any other value.
-- A connector sends `progress` at most once every 10 s, and only when a counter changed.
+- `waiting`: `null` while the task runs, else one of the definition's `waiting_reasons`: the agent has
+  asked a person and waits for the answer (§ Waiting for a person). The question and the answer never
+  cross.
+- From the first wait on, every `progress` of the task has two more keys, always both:
+  `"waits": 1, "waited_s": 0`. Before it, neither.
+  - `waits`: 1 to 4. It goes up by one when a wait starts and by one when it ends. So an odd number
+    means "waiting now", and `waiting` is not `null` exactly then.
+  - `waited_s`: 0 to 900, the whole seconds the task's clock has stood still so far.
+- A connector sends `progress` at most once every 10 s, and only when a counter changed. A change of
+  `waits` is sent at once.
 
 ```json
 {"type": "result", "task_id": "<32 hex>", "state": "done",
@@ -172,9 +179,10 @@ Counter rules (check 2 refuses a frame that breaks one):
 - `currency`: `EUR`, `USD`, `NOK`, `SEK`, `DKK`, or `null` when no cost is known (then
   `cost_micro` is 0). Once a task has
   a currency, every later frame for it carries the same one.
-- Counters never go down within one task. A `progress` frame that arrives late, after a newer
-  one, is not an error: when no counter in it is above the last one, the broker notes its hash and
-  ignores it.
+- Counters never go down within one task, and `waits` and `waited_s` follow the same rule (a frame
+  without them counts as 0 and 0). A `progress` frame that arrives late, after a newer one, is not an
+  error: when no number in it is above the last one, the broker notes its hash and ignores it. A
+  `result` has no `waits`; a wait that was open ends with the task.
 
 ### Broker → connector
 
@@ -217,9 +225,27 @@ coding agent left out, and lowers `minutes` when the task waited in the queue.
 
 | Ended by time | Who | Outcome |
 |---|---|---|
-| The template's `minutes` | the connector | `cannot` + `budget` + `minutes` |
-| `minutes` and the grace, from when the broker took the task, its time in the queue included | the broker | `failed` + `deadline` |
+| The template's `minutes`, without the time the clock stood still | the connector | `cannot` + `budget` + `minutes` |
+| A person who does not answer | the connector | `cannot`, the reason is in § Waiting for a person |
+| `minutes` and the grace, from when the broker took the task, its time in the queue included; moved by waits | the broker | `failed` + `deadline` |
 | A harness that stops answering | the connector | `failed` + `agent_timeout` |
+
+### Waiting for a person
+
+- At most 2 waits in a task (`max_per_task`), together at most 900 s long (`max_total_seconds`).
+- **The connector's clock** for `minutes` stands still while a wait is open and no model call is under
+  way. `waited_s` is that time.
+- **The broker's limit.** A task's *own limit* is `minutes` and the grace after the broker took it.
+  While a wait is open the broker ends the task 900 s after its own limit. When no wait is open it
+  ends it `waited_s` after its own limit, or when the frame that said so came, if that is later.
+- **No answer.** When the 900 s are over, or when the connector knows nobody who may answer (at once, or within a minute for an open question),
+  the connector ends the task `cannot`: `needs_approval` after `needs_approval`, `no_access` (with no
+  `missing`) after `needs_login` and `needs_access`, `unclear` after `needs_answer`. A question that
+  nobody may answer opens no wait: the `result` is the only frame about it.
+- **A wait the broker has not heard of moves nothing.** When the connection is away from before the wait
+  until after the own limit, the broker ends the task `failed` + `deadline`, also when a person has answered.
+- A coding agent sees `waiting_for_person` and the reason, at release edges only (§ Outcome
+  allowance), never the question, the answer or who gave it.
 
 ## Connecting
 
@@ -241,7 +267,7 @@ The relay sends it first. The connector answers within 20 s with one `auth` fram
  "signature": "<base64 of 64 bytes>", "connector_version": "1.2.3"}
 ```
 
-**Every later connect:**
+**Every later connect,** also the one after a rotation:
 
 ```json
 {"type": "auth", "mode": "key", "agent_id": "<36-character id>",
@@ -261,11 +287,31 @@ The relay sends it first. The connector answers within 20 s with one `auth` fram
  "api_key": "sk_stav_live_<…>"}
 ```
 
-- `api_key` is present only in the welcome after a token-mode `auth`: it is the agent's Stav
-  key, minted at enrolment. The connector stores it with mode 0600 beside its own key before
-  it sends anything else, and never logs it. It is shown nowhere else, ever. A connector that
-  loses it before storing it needs a new enrolment token.
+- `api_key` is the agent's Stav key. It is always present after a token-mode `auth`. After a
+  key-mode `auth` it is present only when a person rotated the key and the new one waits. The
+  connector stores it with mode 0600 beside its own key before it sends anything else, and
+  never logs it. No other frame ever carries it, and it is shown nowhere else.
 - After `welcome` the connector sends `hello` or `stop` (§ Frames) as its next frame.
+- A connector that loses the key of its enrolment before storing it needs a new enrolment token.
+
+**A new Stav key (rotation).** A person rotates the key at Stav, and nobody has to be at the
+connector.
+
+1. Stav refuses the old key at once and closes the connection with 1012. If the close is lost, the relay
+   closes within about 30 s, when it next checks the agent.
+2. The connector reconnects with jitter and a key-mode `auth`, and gets the new key in `welcome`.
+3. It replaces the old key with the new one and changes nothing else: its own Ed25519 key, the
+   agent's id, the paired computers and the task under way stay. Then it sends `hello` or `stop`.
+4. If it cannot store the key it sends neither. It closes the connection and reconnects.
+
+Until Stav has taken a `hello` or `stop` on a connection that got the newest key, each new
+connection gets another new key, and the one before it is refused. So a key that was lost on the
+way is never the agent's key. A `hello` on a connection that got an older one is answered with
+`internal`, and the connector reconnects. The agent's spend cap and the amount already spent stay. Model calls made with the old key are refused, so a task under way
+can fail.
+
+Only a connector from version 0.2.0 takes `api_key` after a key-mode `auth`. An older one gets
+`not_enabled` until it is updated.
 
 ```json
 {"type": "error", "code": "token_invalid", "message": "<plain words for a person>"}
@@ -274,8 +320,8 @@ The relay sends it first. The connector answers within 20 s with one `auth` fram
 Sent by the relay right before it closes the connection. `code` is one of `token_invalid`
 (unknown, used or expired token), `key_rejected` (unknown agent, wrong signature, or an agent
 that is not enrolled), `not_enabled` (the workspace's `data_agents` gate or the relay switch is
-off, the gateway's rules for agent keys are not live, the broker has no signed list in force, or, at enrolment, the workspace cannot make the agent's
-key now: `message` says why and the token stays unused), `stopped` (close 4003, § Frames), `removed` (the
+off, the gateway's rules for agent keys are not live, the broker has no signed list in force, or, at enrolment or after a rotation, the workspace cannot
+make the agent's key now: `message` says why, and the token stays unused or the new key still waits), `stopped` (close 4003, § Frames), `removed` (the
 agent was removed or disconnected: the credential is refused for good), `protocol` (a bad frame
 or a bad order) and `internal`. After `token_invalid`, `key_rejected` or `removed` the connector
 does not retry with the same credential.
@@ -434,10 +480,14 @@ N = N_end × N_counters × N_time × N_queue × N_waits
   and starts and ends at one of `T` release edges (start ≤ end). `T = N_time`. Up to two waits.
 
 **Release edges.** A coding agent sees a finished state, the end of the queue, and the start and
-end of a wait, only at release edges of the task's elapsed time: 30, 60, 120 and 300 s, then every 300 s, and the
-deadline. The longest deadline is `max_minutes × 60 + result_grace_seconds + max_total_seconds`
-of waits, where `max_minutes` is the agent's `budget_max.minutes`. `N_time` counts every edge
-strictly below that deadline, plus the deadline itself.
+end of a wait, only at release edges of the task's elapsed time: 30, 60, 120 and 300 s, then every
+300 s, the task's own limit (`minutes × 60 + result_grace_seconds`), and, when a wait moved the end
+past it, the own limit plus `max_total_seconds`. Never the own limit plus the real time of a wait. The
+longest deadline is `max_minutes × 60 + result_grace_seconds + max_total_seconds`
+of waits, where `max_minutes` is the agent's `budget_max.minutes`. `N_time` counts every fixed edge
+strictly below that deadline, plus the deadline itself. The own limit is one edge more than `N_time`
+counts. The allowance still covers every view: a queue, two waits and an end follow each other, and the
+product above counts them as if each could be anywhere. A test counts the views one by one.
 
 ### Changes a coding agent can see
 

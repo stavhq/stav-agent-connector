@@ -77,6 +77,28 @@ type watchPrint struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
+// watchAsk is a frame the connector sends about a question (WATCH.md § 6).
+type watchAsk struct {
+	Name  string `json:"name"`
+	Frame string `json:"frame"`
+}
+
+// watchAnswer is an `answer` frame to the question with the id AskID, and what it gives: the text the
+// harness gets, or the code of `answer_refused`.
+type watchAnswer struct {
+	Name    string   `json:"name"`
+	Choices []string `json:"choices"` // null: the person writes text
+	Frame   string   `json:"frame"`
+	Answer  string   `json:"answer"`
+	Code    string   `json:"code"`
+}
+
+type watchQuestions struct {
+	ID      string        `json:"id"`
+	Asks    []watchAsk    `json:"asks"`
+	Answers []watchAnswer `json:"answers"`
+}
+
 type watchFile struct {
 	About        string         `json:"about"`
 	Codes        []watchCode    `json:"codes"`
@@ -84,6 +106,7 @@ type watchFile struct {
 	Heads        []watchHead    `json:"heads"`
 	Fingerprints []watchPrint   `json:"fingerprints"`
 	Passkeys     []watchPasskey `json:"passkeys"`
+	Questions    watchQuestions `json:"questions"`
 }
 
 type capture struct {
@@ -268,6 +291,48 @@ func watchPasskeys() ([]watchPasskey, []watchPrint, error) {
 	return append(out, sameID), prints, nil
 }
 
+func questions() watchQuestions {
+	const id, task = "00112233445566778899aabbccddeeff", "0f0e0d0c0b0a09080706050403020100"
+	pick := []string{"prod", "staging"}
+	answer := func(rest string) string { return `{"t":"answer","id":"` + id + `"` + rest + `}` }
+	text := func(s string) string {
+		b, err := json.Marshal(s)
+		if err != nil {
+			panic(err)
+		}
+		return answer(`,"text":` + string(b))
+	}
+	return watchQuestions{ID: id, Asks: []watchAsk{
+		{"ask_choices", `{"t":"ask","id":"` + id + `","task":"` + task + `","reason":"needs_answer","text":"Which database?\nSay one.","choices":["prod","staging"],"ends_at":1796372100}`},
+		{"ask_text", `{"t":"ask","id":"` + id + `","task":"` + task + `","reason":"needs_answer","text":"Which town? 🙂","ends_at":1796372100}`},
+		{"over_answered_by_you", `{"t":"ask_over","id":"` + id + `","state":"answered","you":true}`},
+		{"over_answered", `{"t":"ask_over","id":"` + id + `","state":"answered","you":false}`},
+		{"over_no_answer", `{"t":"ask_over","id":"` + id + `","state":"no_answer","you":false}`},
+		{"over_ended", `{"t":"ask_over","id":"` + id + `","state":"ended","you":false}`},
+		{"refused", `{"t":"answer_refused","id":"` + id + `","code":"not_allowed"}`},
+		{"open_with_question", `{"t":"open","resume":"AAAA","ends_at":1796373000,"can_answer":true,"question":"` + id + `"}`},
+		{"open", `{"t":"open","resume":"AAAA","ends_at":1796373000,"can_answer":false}`},
+	}, Answers: []watchAnswer{
+		{"first_choice", pick, answer(`,"choice":0`), "prod", ""},
+		{"last_choice", pick, answer(`,"choice":1`), "staging", ""},
+		{"choice_past_the_end", pick, answer(`,"choice":2`), "", "bad_answer"},
+		{"choice_below_zero", pick, answer(`,"choice":-1`), "", "bad_answer"},
+		{"choice_not_whole", pick, answer(`,"choice":0.5`), "", "bad_answer"},
+		{"choice_as_text", pick, answer(`,"choice":"0"`), "", "bad_answer"},
+		{"text_for_choices", pick, text("prod"), "", "bad_answer"},
+		{"both", pick, answer(`,"choice":0,"text":"prod"`), "", "bad_answer"},
+		{"nothing", pick, answer(``), "", "bad_answer"},
+		{"text", nil, text("the one in Oslo"), "the one in Oslo", ""},
+		{"text_is_trimmed", nil, text("  Tromsø 🙂\n"), "Tromsø 🙂", ""},
+		{"longest_text", nil, text(strings.Repeat("🙂", 4000)), strings.Repeat("🙂", 4000), ""},
+		{"text_too_long", nil, text(strings.Repeat("a", 4001)), "", "bad_answer"},
+		{"only_spaces", nil, text(" \t\n"), "", "bad_answer"},
+		{"choice_for_text", nil, answer(`,"choice":0`), "", "bad_answer"},
+		{"other_question", pick, `{"t":"answer","id":"ff112233445566778899aabbccddeeff","choice":0}`, "", "over"},
+		{"no_id", pick, `{"t":"answer","choice":0}`, "", "over"},
+	}}
+}
+
 // Watch returns the bytes of testdata/vectors/watch.json.
 func Watch() ([]byte, error) {
 	out := watchFile{About: "Watching an agent (WATCH.md). Test keys; they protect nothing. The passkey answers come from a real browser with a virtual authenticator."}
@@ -304,6 +369,7 @@ func Watch() ([]byte, error) {
 	if out.Passkeys, out.Fingerprints, err = watchPasskeys(); err != nil {
 		return nil, err
 	}
+	out.Questions = questions()
 	raw, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return nil, err

@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 )
 
 // Keep is how long a report is kept.
@@ -23,6 +25,8 @@ type Report struct {
 	Outputs []string  `json:"outputs"` // what each run wrote: one, or two with a repair run
 	Report  string    `json:"report"`  // the answer's own report text
 	Result  string    `json:"result"`  // done, or the reason or code the task ended with
+	// Questions are what a person was asked, and the answers.
+	Questions []ask.Record `json:"questions,omitempty"`
 }
 
 // Write stores r and removes reports past Keep.

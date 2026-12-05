@@ -28,6 +28,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/passkey"
 	"github.com/stavhq/stav-agent-connector/internal/state"
@@ -91,6 +92,7 @@ type rig struct {
 	t       *testing.T
 	dir     *state.Dir
 	feed    *feed.Feed
+	desk    *ask.Desk
 	clock   *clock
 	log     *buffer
 	conns   chan *relayConn
@@ -115,9 +117,9 @@ func newRig(t *testing.T, change func(*Options)) *rig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &rig{t: t, dir: dir, feed: feed.New(), clock: &clock{}, log: &buffer{}, conns: make(chan *relayConn, 8), site: site}
+	r := &rig{t: t, dir: dir, feed: feed.New(), desk: ask.New(ask.Options{MayAnswer: func() bool { return true }, MaxWaits: 100, MaxWait: 15 * time.Minute}), clock: &clock{}, log: &buffer{}, conns: make(chan *relayConn, 8), site: site}
 	srv := httptest.NewServer(http.HandlerFunc(r.serve))
-	o := Options{URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/watch", Version: "1.2.3", Dir: dir, Site: site, Feed: r.feed,
+	o := Options{URL: "ws" + strings.TrimPrefix(srv.URL, "http") + "/watch", Version: "1.2.3", Dir: dir, Site: site, Feed: r.feed, Desk: r.desk,
 		Log: slog.New(slog.NewJSONHandler(r.log, nil)), Now: r.clock.now, Reread: 50 * time.Millisecond, Tick: 20 * time.Millisecond,
 		Floor: time.Millisecond, Sleep: func(ctx context.Context, _ time.Duration) error { return sleep(ctx, 20*time.Millisecond) }}
 	if change != nil {
@@ -520,7 +522,7 @@ func TestPairAndWatch(t *testing.T) {
 	v.say(map[string]any{"t": "read", "n": v.step("after")})
 
 	// A frame of a later version is skipped, and so is an unknown key.
-	v.say([]byte(`{"t":"answer","x":1.5}`))
+	v.say([]byte(`{"t":"later","x":1.5}`))
 	v.say([]byte(`{"t":"read","n":1,"x":{"y":[null]}}`))
 	r.add("still here")
 	v.step("still here")

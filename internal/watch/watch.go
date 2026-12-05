@@ -4,7 +4,7 @@
 //
 // Nothing here goes to the Agent Broker, and nothing the harness can change opens or closes it.
 // Log lines carry event names, codes, ids and numbers: never a code, a key, a secret, the number or
-// a step.
+// a step, a question or an answer.
 package watch
 
 import (
@@ -24,6 +24,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/backoff"
 	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
@@ -61,6 +62,7 @@ type Options struct {
 	Dir     *state.Dir
 	Site    passkey.Site
 	Feed    *feed.Feed
+	Desk    *ask.Desk // the harness's questions
 	Log     *slog.Logger
 
 	// Timings; zero takes WATCH.md's values.
@@ -290,7 +292,7 @@ type item struct {
 	id   uint32
 	data []byte
 	ch   *channel // seal the data for this channel
-	step bool     // not to be sent after the channel's view is over
+	live bool     // of a view: not to be sent after the view is over
 }
 
 type conn struct {
@@ -548,7 +550,7 @@ func (c *conn) removeGone(devices []state.Device) {
 	}
 }
 
-// write is the one writer, and the one place that encrypts. A step for a view that is over is left
+// write is the one writer, and the one place that encrypts. A live frame for a view that is over is left
 // out here, before it is encrypted: a message that was encrypted and not sent would break the channel.
 func (c *conn) write() {
 	for {
@@ -558,7 +560,7 @@ func (c *conn) write() {
 		case it := <-c.out:
 			data := it.data
 			if it.ch != nil {
-				if it.step && it.ch.cut.Load() {
+				if it.live && it.ch.cut.Load() {
 					continue
 				}
 				var err error

@@ -576,9 +576,13 @@ func builtFrames(def *definition.Definition) ([]frameCase, error) {
 	}
 
 	add("built_accepted", "bool", `{"type":"accepted","task_id":"`+taskID+`"}`)(frames.BuildAccepted(taskID))
-	add("built_progress", "bool", progressText(usedText))(frames.BuildProgress(taskID, used))
-	add("built_progress_zero", "bool", progressText(zeroText))(frames.BuildProgress(taskID, frames.Counters{}))
-	add("built_progress_largest", "bool", progressText(maxText))(frames.BuildProgress(taskID, most))
+	add("built_progress", "bool", progressText(usedText))(frames.BuildProgress(taskID, used, frames.Wait{}))
+	add("built_progress_zero", "bool", progressText(zeroText))(frames.BuildProgress(taskID, frames.Counters{}, frames.Wait{}))
+	add("built_progress_largest", "bool", progressText(maxText))(frames.BuildProgress(taskID, most, frames.Wait{}))
+	add("built_progress_waiting", "bool", swapOnce(progressText(usedText), `"waiting":null`, `"waiting":"needs_answer","waits":1,"waited_s":12`))(
+		frames.BuildProgress(taskID, used, frames.Wait{Reason: "needs_answer", Waits: 1, Waited: 12}))
+	add("built_progress_waited", "bool", swapOnce(progressText(usedText), `"waiting":null`, `"waiting":null,"waits":2,"waited_s":37`))(
+		frames.BuildProgress(taskID, used, frames.Wait{Waits: 2, Waited: 37}))
 	done("built_done", "bool", oneBoolTrue, oneBoolTrue)
 	// Form order and one spelling of each value, whatever the harness wrote.
 	done("built_done_every_type", "all", `{ "maybe":null,"where":"billing/wallet.py:48","symbol":"debit","file":"README.md","why":"lock","errors":12,"seen":true}`, allFields)
@@ -610,15 +614,12 @@ func connectorCases() []frameCase {
 	}
 	good := func(name, raw string) frameCase { return frame(name, "bool", raw, "ok") }
 	bad := func(name, raw string) frameCase { return frame(name, "bool", raw, "connector_invalid") }
-	swap := func(s, old, new string) string {
-		if strings.Count(s, old) != 1 {
-			panic("vectorgen: " + old + " is not there once")
-		}
-		return strings.Replace(s, old, new, 1)
-	}
 	accepted := `{"type":"accepted","task_id":"` + taskID + `"}`
 	withID := func(id string) string { return `{"type":"accepted","task_id":` + id + `}` }
 	progress := progressText(usedText)
+	wait := func(reason, waits, waited string) string {
+		return swapOnce(progress, `"waiting":null`, `"waiting":`+reason+`,"waits":`+waits+`,"waited_s":`+waited)
+	}
 	doneOne := resultText("done", oneBoolTrue, "", "", "", "", usedText)
 	cannot := func(reason, missing, part string) string {
 		return resultText("cannot", "", reason, missing, part, "", usedText)
@@ -639,16 +640,16 @@ func connectorCases() []frameCase {
 		bad("list", `[`+accepted+`]`),
 		bad("two_frames", accepted+accepted),
 		bad("byte_order_mark", "\ufeff"+accepted),
-		bad("invalid_utf8", swap(accepted, "accepted", "accepted\xff")),
-		bad("key_given_twice", swap(accepted, `{`, `{"type":"accepted",`)),
-		bad("nan_counter", swap(progress, `"model_calls":5`, `"model_calls":NaN`)),
+		bad("invalid_utf8", swapOnce(accepted, "accepted", "accepted\xff")),
+		bad("key_given_twice", swapOnce(accepted, `{`, `{"type":"accepted",`)),
+		bad("nan_counter", swapOnce(progress, `"model_calls":5`, `"model_calls":NaN`)),
 
 		// The type and the task id.
 		bad("type_missing", `{"task_id":"`+taskID+`"}`),
-		bad("type_unknown", swap(accepted, "accepted", "note")),
-		bad("type_task", swap(accepted, "accepted", "task")),
-		bad("type_upper_case", swap(accepted, "accepted", "Accepted")),
-		bad("type_null", swap(accepted, `"accepted"`, `null`)),
+		bad("type_unknown", swapOnce(accepted, "accepted", "note")),
+		bad("type_task", swapOnce(accepted, "accepted", "task")),
+		bad("type_upper_case", swapOnce(accepted, "accepted", "Accepted")),
+		bad("type_null", swapOnce(accepted, `"accepted"`, `null`)),
 		bad("task_id_missing", `{"type":"accepted"}`),
 		bad("task_id_upper_case", withID(`"`+strings.ToUpper(taskID)+`"`)),
 		bad("task_id_31", withID(`"`+taskID[1:]+`"`)),
@@ -656,34 +657,57 @@ func connectorCases() []frameCase {
 		bad("task_id_newline_at_the_end", withID(`"`+taskID+`\n"`)),
 		bad("task_id_number", withID(`1`)),
 		bad("task_id_null", withID(`null`)),
-		bad("accepted_extra_key", swap(accepted, `{`, `{"note":"x",`)),
-		bad("accepted_with_counters", swap(accepted, `{`, `{`+usedText+`,`)),
+		bad("accepted_extra_key", swapOnce(accepted, `{`, `{"note":"x",`)),
+		bad("accepted_with_counters", swapOnce(accepted, `{`, `{`+usedText+`,`)),
 
 		// Progress.
-		bad("progress_waiting_reason", swap(progress, `"waiting":null`, `"waiting":"needs_approval"`)),
-		bad("progress_waiting_false", swap(progress, `"waiting":null`, `"waiting":false`)),
-		bad("progress_waiting_missing", swap(progress, `"waiting":null,`, ``)),
-		bad("progress_extra_key", swap(progress, `{`, `{"note":"x",`)),
-		bad("progress_with_a_state", swap(progress, `{`, `{"state":"running",`)),
+		bad("progress_waiting_without_waits", swapOnce(progress, `"waiting":null`, `"waiting":"needs_approval"`)),
+		good("progress_first_wait", wait(`"needs_approval"`, `1`, `0`)),
+		good("progress_first_wait_over", wait(`null`, `2`, `37`)),
+		good("progress_second_wait", wait(`"needs_login"`, `3`, `37`)),
+		good("progress_second_wait_over_most", wait(`null`, `4`, `900`)),
+		good("progress_waiting_needs_answer", wait(`"needs_answer"`, `1`, `12`)),
+		good("progress_waiting_needs_access", wait(`"needs_access"`, `1`, `0`)),
+		bad("progress_waiting_reason_not_on_the_list", wait(`"needs_money"`, `1`, `0`)),
+		bad("progress_waiting_reason_is_a_text", wait(`"please say yes"`, `1`, `0`)),
+		bad("progress_waiting_null_while_odd", wait(`null`, `1`, `0`)),
+		bad("progress_waiting_reason_while_even", wait(`"needs_approval"`, `2`, `0`)),
+		bad("progress_waits_zero", wait(`null`, `0`, `0`)),
+		bad("progress_waits_over", wait(`"needs_approval"`, `5`, `0`)),
+		bad("progress_waits_negative", wait(`"needs_approval"`, `-1`, `0`)),
+		bad("progress_waits_fraction", wait(`"needs_approval"`, `1.0`, `0`)),
+		bad("progress_waits_true", wait(`"needs_approval"`, `true`, `0`)),
+		bad("progress_waits_null", wait(`null`, `null`, `0`)),
+		bad("progress_waited_over", wait(`null`, `2`, `901`)),
+		bad("progress_waited_negative", wait(`null`, `2`, `-1`)),
+		bad("progress_waited_text", wait(`null`, `2`, `"37"`)),
+		bad("progress_waits_alone", swapOnce(progress, `"waiting":null`, `"waiting":null,"waits":2`)),
+		bad("progress_waited_alone", swapOnce(progress, `"waiting":null`, `"waiting":null,"waited_s":2`)),
+		bad("progress_waiting_false", swapOnce(progress, `"waiting":null`, `"waiting":false`)),
+		bad("progress_waiting_missing", swapOnce(progress, `"waiting":null,`, ``)),
+		bad("progress_extra_key", swapOnce(progress, `{`, `{"note":"x",`)),
+		bad("progress_wait_with_a_question", swapOnce(wait(`"needs_answer"`, `1`, `0`), `{`, `{"text":"which one?",`)),
+		bad("progress_with_a_state", swapOnce(progress, `{`, `{"state":"running",`)),
 
 		// The currency.
-		good("currency_usd_no_cost_yet", progressText(swap(zeroText, `null`, `"USD"`))),
-		good("currency_sek", swap(progress, "NOK", "SEK")),
-		good("currency_dkk", swap(progress, "NOK", "DKK")),
-		bad("currency_not_on_the_list", swap(progress, "NOK", "GBP")),
-		bad("currency_lower_case", swap(progress, "NOK", "nok")),
-		bad("currency_empty", swap(progress, "NOK", "")),
-		bad("currency_number", swap(progress, `"NOK"`, `578`)),
-		bad("currency_null_with_a_cost", swap(progress, `"NOK"`, `null`)),
-		bad("currency_missing", swap(progress, `,"currency":"NOK"`, ``)),
+		good("currency_usd_no_cost_yet", progressText(swapOnce(zeroText, `null`, `"USD"`))),
+		good("currency_sek", swapOnce(progress, "NOK", "SEK")),
+		good("currency_dkk", swapOnce(progress, "NOK", "DKK")),
+		bad("currency_not_on_the_list", swapOnce(progress, "NOK", "GBP")),
+		bad("currency_lower_case", swapOnce(progress, "NOK", "nok")),
+		bad("currency_empty", swapOnce(progress, "NOK", "")),
+		bad("currency_number", swapOnce(progress, `"NOK"`, `578`)),
+		bad("currency_null_with_a_cost", swapOnce(progress, `"NOK"`, `null`)),
+		bad("currency_missing", swapOnce(progress, `,"currency":"NOK"`, ``)),
 
 		// The outcome of a result.
-		bad("state_waiting", swap(doneOne, `"done"`, `"waiting_for_person"`)),
-		bad("state_running", swap(doneOne, `"done"`, `"running"`)),
-		bad("state_null", swap(doneOne, `"done"`, `null`)),
-		bad("result_key_missing", swap(doneOne, `"missing":null,`, ``)),
-		bad("result_with_a_report_id", swap(doneOne, `{"type"`, `{"report_id":"x","type"`)),
-		bad("result_with_waiting", swap(doneOne, `{"type"`, `{"waiting":null,"type"`)),
+		bad("state_waiting", swapOnce(doneOne, `"done"`, `"waiting_for_person"`)),
+		bad("state_running", swapOnce(doneOne, `"done"`, `"running"`)),
+		bad("state_null", swapOnce(doneOne, `"done"`, `null`)),
+		bad("result_key_missing", swapOnce(doneOne, `"missing":null,`, ``)),
+		bad("result_with_a_report_id", swapOnce(doneOne, `{"type"`, `{"report_id":"x","type"`)),
+		bad("result_with_waiting", swapOnce(doneOne, `{"type"`, `{"waiting":null,"type"`)),
+		bad("result_with_waits", swapOnce(doneOne, `{"type"`, `{"waits":2,"waited_s":37,"type"`)),
 		bad("done_no_fields", fields(`null`)),
 		bad("done_with_a_reason", resultText("done", oneBoolTrue, "not_found", "", "", "", usedText)),
 		bad("done_with_missing", resultText("done", oneBoolTrue, "", "postgres.read", "", "", usedText)),
@@ -699,7 +723,7 @@ func connectorCases() []frameCase {
 		bad("missing_with_budget", cannot("budget", "postgres.read", "tokens")),
 		bad("missing_not_on_the_list", cannot("no_access", "oracle.read", "")),
 		bad("missing_forbidden", cannot("no_access", "github.write", "")),
-		bad("missing_empty_string", swap(cannot("no_access", "", ""), `"missing":null`, `"missing":""`)),
+		bad("missing_empty_string", swapOnce(cannot("no_access", "", ""), `"missing":null`, `"missing":""`)),
 		bad("budget_no_part", cannot("budget", "", "")),
 		bad("budget_unknown_part", cannot("budget", "", "cost_micro")),
 		bad("budget_part_with_another_reason", cannot("no_access", "", "tokens")),
@@ -734,7 +758,7 @@ func connectorCases() []frameCase {
 		max       int64
 	}{{"model_calls", "5", 100000}, {"tool_calls", "4", 100000}, {"sub_agents", "0", 1000}, {"input_tokens", "9000", 1000000000},
 		{"output_tokens", "1400", 1000000000}, {"cost_micro", "7700", 1000000000000}} {
-		set := func(v string) string { return swap(progress, `"`+c.key+`":`+c.used, `"`+c.key+`":`+v) }
+		set := func(v string) string { return swapOnce(progress, `"`+c.key+`":`+c.used, `"`+c.key+`":`+v) }
 		out = append(out,
 			good(c.key+"_at_the_limit", set(fmt.Sprint(c.max))),
 			bad(c.key+"_over_the_limit", set(fmt.Sprint(c.max+1))),
@@ -745,9 +769,9 @@ func connectorCases() []frameCase {
 			bad(c.key+"_true", set("true")),
 			bad(c.key+"_null", set("null")))
 	}
-	out = append(out, good("counter_minus_zero", swap(progress, `"sub_agents":0`, `"sub_agents":-0`)),
-		bad("counter_missing", swap(progress, `"sub_agents":0,`, ``)),
-		bad("result_counter_over_the_limit", swap(doneOne, `"sub_agents":0`, `"sub_agents":1001`)))
+	out = append(out, good("counter_minus_zero", swapOnce(progress, `"sub_agents":0`, `"sub_agents":-0`)),
+		bad("counter_missing", swapOnce(progress, `"sub_agents":0,`, ``)),
+		bad("result_counter_over_the_limit", swapOnce(doneOne, `"sub_agents":0`, `"sub_agents":1001`)))
 
 	// One value at a time in the form with every type.
 	for _, c := range []struct{ name, old, new, expect string }{
@@ -794,7 +818,7 @@ func connectorCases() []frameCase {
 		{"nullable_left_out", `,"maybe":null`, ``, "connector_invalid"},
 		{"field_text_added", `"maybe":null`, `"maybe":null,"note":"the customer is …"`, "connector_invalid"},
 	} {
-		out = append(out, frame(c.name, "all", fields(swap(allFields, c.old, c.new)), c.expect))
+		out = append(out, frame(c.name, "all", fields(swapOnce(allFields, c.old, c.new)), c.expect))
 	}
 	out = append(out,
 		frame("fields_in_another_order", "all", fields(`{"where":"README.md:1","seen":false,"maybe":null,"errors":0,"file":"empty.txt","symbol":"Wallet","why":"other"}`), "ok"),
@@ -856,4 +880,12 @@ func brokerCases() []frameCase {
 func unmarshalFrames(raw []byte) (*framesFile, error) {
 	var f framesFile
 	return &f, json.Unmarshal(raw, &f)
+}
+
+// swapOnce replaces a text that is there exactly once.
+func swapOnce(s, old, new string) string {
+	if strings.Count(s, old) != 1 {
+		panic("vectorgen: " + old + " is not there once")
+	}
+	return strings.Replace(s, old, new, 1)
 }

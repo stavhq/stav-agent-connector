@@ -242,7 +242,7 @@ func TestOnlyWhatIsNewInACall(t *testing.T) {
 	same(t, ask(sys, `{"role":"user","content":[{"type":"text","text":"a summary"}]}`, on, did, res2), "6 prompt: a summary")
 	// The repair run has the same task.
 	r.end()
-	r.key, r.end = r.proxy.Open(r.task)
+	r.key, r.end = r.proxy.Open(t.Context(), r.task, nil)
 	defer r.end()
 	same(t, ask(sys, `{"role":"user","content":"repair"}`), "7 prompt: repair")
 }

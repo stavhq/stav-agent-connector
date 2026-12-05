@@ -166,7 +166,8 @@ func AuthKey(agentID string, priv ed25519.PrivateKey, nonce []byte, version stri
 	return marshal(authKey{"auth", "key", agentID, AuthSignature(priv, nonce), version})
 }
 
-// Welcome is a `welcome` frame. APIKey is set only after a token-mode auth; it is a secret.
+// Welcome is a `welcome` frame. APIKey is a secret. It is set after a token-mode auth, and after a
+// key-mode auth when a person rotated the agent's Stav key.
 type Welcome struct {
 	AgentID string
 	TeamID  string
@@ -188,7 +189,7 @@ func (e *RelayError) Error() string {
 
 // ParseWelcome reads the frame after `auth`: a welcome, or an error (returned as *RelayError).
 // tokenMode says which auth was sent: a token-mode welcome must carry api_key, a key-mode
-// welcome must not.
+// welcome may.
 func ParseWelcome(raw []byte, tokenMode bool) (Welcome, error) {
 	o, err := object(raw, MaxHandshakeFrame)
 	if err != nil {
@@ -201,10 +202,8 @@ func ParseWelcome(raw []byte, tokenMode bool) (Welcome, error) {
 	if typ != "welcome" {
 		return Welcome{}, ErrBadFrame
 	}
-	if tokenMode && !o.HasExactKeys("type", "agent_id", "team_id", "api_key") {
-		return Welcome{}, ErrBadFrame
-	}
-	if !tokenMode && !o.HasExactKeys("type", "agent_id", "team_id") {
+	withKey := o.HasExactKeys("type", "agent_id", "team_id", "api_key")
+	if !withKey && (tokenMode || !o.HasExactKeys("type", "agent_id", "team_id")) {
 		return Welcome{}, ErrBadFrame
 	}
 	var w Welcome
@@ -214,7 +213,7 @@ func ParseWelcome(raw []byte, tokenMode bool) (Welcome, error) {
 	if !ok1 || !ok2 || !state.IDOK(w.AgentID) || !state.IDOK(w.TeamID) {
 		return Welcome{}, ErrBadFrame
 	}
-	if tokenMode {
+	if withKey {
 		k, ok := o.Values["api_key"].(string)
 		if !ok || !state.StavKeyOK(k) {
 			return Welcome{}, ErrBadFrame
@@ -372,7 +371,24 @@ type progress struct {
 	Type    string  `json:"type"`
 	TaskID  string  `json:"task_id"`
 	Waiting *string `json:"waiting"`
+	Waits   *int64  `json:"waits,omitempty"`
+	WaitedS *int64  `json:"waited_s,omitempty"`
 	wireCounters
+}
+
+// Wait is a task's waits for a person so far (PROTOCOL.md § Waiting for a person). The zero value is a
+// task that never waited.
+type Wait struct {
+	Reason string // of the open wait, "" when none is open
+	Waits  int64  // one up when a wait starts and one when it ends
+	Waited int64  // seconds the task's clock has stood still
+}
+
+// OK reports whether w is one a frame may carry.
+func (w Wait) OK(def *definition.Definition) bool {
+	return w.Waits >= 0 && w.Waits <= 2*int64(def.Waits.MaxPerTask) && w.Waited >= 0 && w.Waited <= def.Waits.MaxTotalSeconds &&
+		(w.Waits > 0 || w.Waited == 0) && (w.Waits%2 == 1) == (w.Reason != "") &&
+		(w.Reason == "" || slices.Contains(def.WaitingReasons, w.Reason))
 }
 
 type result struct {
@@ -420,11 +436,21 @@ func BuildAccepted(taskID string) ([]byte, error) {
 	}{"accepted", taskID})
 }
 
-// BuildProgress encodes a `progress` frame. `waiting` is always null until the person's channel
-// exists.
-func BuildProgress(taskID string, c Counters) ([]byte, error) {
-	return buildCounted(taskID, c, func(w wireCounters) any {
-		return progress{Type: "progress", TaskID: taskID, wireCounters: w}
+// BuildProgress encodes a `progress` frame.
+func BuildProgress(taskID string, c Counters, w Wait) ([]byte, error) {
+	def, err := v1()
+	if err != nil {
+		return nil, err
+	}
+	if !w.OK(def) {
+		return nil, errors.New("not a wait a frame may carry")
+	}
+	return buildCounted(taskID, c, func(wc wireCounters) any {
+		p := progress{Type: "progress", TaskID: taskID, Waiting: orNil(w.Reason), wireCounters: wc}
+		if w.Waits > 0 {
+			p.Waits, p.WaitedS = &w.Waits, &w.Waited
+		}
+		return p
 	})
 }
 

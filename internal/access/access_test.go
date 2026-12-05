@@ -54,6 +54,18 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+func TestAToolThatAsksAPerson(t *testing.T) {
+	for _, readOnly := range []string{"true", "false", "null"} {
+		s := set(t, `{"name":"ask","system":"person","read_only":`+readOnly+`},{"name":"q","system":"git","read_only":true}`)
+		if s.Unclassified != 0 || len(s.Forbidden) != 0 || !slices.Equal(s.Codes, []string{"git.read"}) {
+			t.Errorf("read_only=%s: %+v", readOnly, s)
+		}
+	}
+	if s := set(t, `{"name":"ask","system":"person"},{"name":"","system":"person","read_only":true},{"name":"ask","system":"Person","read_only":true}`); s.Unclassified != 3 {
+		t.Errorf("%+v", s)
+	}
+}
+
 func TestForbiddenAndBadTools(t *testing.T) {
 	if s := set(t, `{"name":"a","system":"web","read_only":true},{"name":"b","system":"github","read_only":false}`); !slices.Equal(s.Forbidden, []string{"github.write", "web.fetch"}) || len(s.Codes) != 0 {
 		t.Fatalf("%+v", s)

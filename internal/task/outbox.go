@@ -65,9 +65,7 @@ func (m *Manager) transmit(typ, frame string) {
 	if !slices.Contains(m.box.Logged, id) {
 		if err := m.o.Crossings.Add(crossinglog.Out, typ, []byte(frame), ""); err != nil {
 			m.o.Log.Error("crossing_not_logged", "type", typ, "task_id", m.box.TaskID, "error", err.Error())
-			if frame == m.box.Final {
-				m.tryAgain()
-			}
+			m.tryAgain()
 			return
 		}
 		m.box.Logged = append(m.box.Logged, id)
@@ -89,9 +87,10 @@ func frameID(frame string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// tryAgain sends the result again in a while. The broker does not ask for it, so without this it
-// would wait for the next connection. One timer is enough: it sends the result of that moment. The
-// caller holds m.mu.
+// tryAgain sends the result, or the latest progress, again in a while, when it could not be logged or
+// kept. The broker does not ask for it, so without this it would wait for the next connection, and a
+// wait for a person would not be known. One timer is enough: it sends what is the latest at that
+// moment. The caller holds m.mu.
 func (m *Manager) tryAgain() {
 	if m.retry != nil {
 		return
@@ -100,9 +99,20 @@ func (m *Manager) tryAgain() {
 		m.mu.Lock()
 		defer m.mu.Unlock()
 		m.retry = nil
-		if !slices.Contains(m.box.Logged, frameID(m.box.Final)) { // a new connection may have sent it
-			m.transmit("result", m.box.Final)
+		typ, frame := "result", m.box.Final
+		if frame == "" {
+			typ, frame = "progress", m.box.Progress
 		}
+		if frame == "" || slices.Contains(m.box.Logged, frameID(frame)) { // a new connection may have sent it
+			return
+		}
+		if typ == "progress" {
+			if err := m.save(); err != nil {
+				m.tryAgain()
+				return
+			}
+		}
+		m.transmit(typ, frame)
 	})
 }
 
@@ -138,8 +148,8 @@ func (m *Manager) accept(id string) bool {
 	return true
 }
 
-func (m *Manager) progress(id string, c frames.Counters) {
-	f, err := frames.BuildProgress(id, c)
+func (m *Manager) progress(id string, c frames.Counters, w frames.Wait) {
+	f, err := frames.BuildProgress(id, c, w)
 	if err != nil {
 		m.o.Log.Error("progress_not_built", "task_id", id)
 		return
@@ -149,6 +159,7 @@ func (m *Manager) progress(id string, c frames.Counters) {
 	m.box.Progress, m.box.Counters = string(f), c
 	if err := m.save(); err != nil {
 		m.o.Log.Error("outbox_not_written", "task_id", id, "error", err.Error())
+		m.tryAgain()
 		return
 	}
 	m.transmit("progress", m.box.Progress)

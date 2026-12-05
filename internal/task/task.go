@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/stavhq/stav-agent-connector/internal/access"
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/codeindex"
 	"github.com/stavhq/stav-agent-connector/internal/crossinglog"
 	"github.com/stavhq/stav-agent-connector/internal/definition"
@@ -37,7 +38,6 @@ const (
 
 // Why a task's context ends.
 var (
-	errMinutes   = errors.New("the task's minutes are over")
 	errCancelled = errors.New("cancelled")
 	errStopped   = errors.New("the connector stops")
 )
@@ -63,6 +63,8 @@ type Options struct {
 	Index func() *codeindex.Index
 	// Feed is told when a task starts and ends; nil when nobody can watch. The proxy has the same.
 	Feed *feed.Feed
+	// Desk keeps the task's clock and its questions to a person.
+	Desk *ask.Desk
 
 	Timings Timings
 }
@@ -281,6 +283,8 @@ type work struct {
 	rep     report.Report
 	sent    frames.Counters
 	sentAt  time.Time
+	clock   *ask.Task
+	waits   int64 // in the latest progress
 }
 
 func (w *work) counters() frames.Counters {
@@ -310,9 +314,9 @@ func (w *work) do(in frames.Incoming) outcome {
 	}
 	// The minutes run from when the task came.
 	minutes := time.Duration(min(t.Budget.Minutes, maxMinutes)) * time.Minute
-	deadline := w.j.started.Add(minutes)
-	ctx, cancel := context.WithDeadlineCause(w.j.ctx, deadline, errMinutes)
-	defer cancel()
+	clock, ctx := o.Desk.Begin(w.j.ctx, w.j.id, w.j.started, minutes)
+	defer func() { w.rep.Questions = clock.End() }()
+	w.clock = clock
 
 	set, err := o.Access(ctx)
 	if err != nil {
@@ -334,9 +338,9 @@ func (w *work) do(in frames.Incoming) outcome {
 
 	w.counted = meter.NewTask(w.j.id, t.Budget.Tokens, t.Budget.CostMicro)
 	w.sentAt = time.Now()
-	first := prompt.Build(t)
+	first := prompt.Build(t, o.Desk.MayAnswer())
 	w.rep.Prompt = first
-	output, stop := w.once(ctx, first, deadline)
+	output, stop := w.once(ctx, first)
 	if stop != nil {
 		return *stop
 	}
@@ -347,7 +351,13 @@ func (w *work) do(in frames.Incoming) outcome {
 			return spent(meter.PartCost)
 		}
 		w.before, w.now = w.before.Add(w.now), harness.Counts{}
-		if output, stop = w.once(ctx, prompt.Repair(first, output, code == codeNotJSON), deadline); stop != nil {
+		w.tell() // a wait may have ended with the run
+		answered, more := w.clock.Asked()
+		var asked []prompt.Asked
+		for _, q := range answered {
+			asked = append(asked, prompt.Asked{Question: q.Text, Answer: q.Answer})
+		}
+		if output, stop = w.once(ctx, prompt.Repair(first, output, code == codeNotJSON, asked, more)); stop != nil {
 			return *stop
 		}
 		if r, code = readAnswer(output, t.Form, idx); code != "" {
@@ -364,13 +374,28 @@ func (w *work) do(in frames.Incoming) outcome {
 
 // ended is the outcome of a task whose context ended.
 func ended(ctx context.Context) outcome {
-	switch context.Cause(ctx) {
-	case errMinutes:
+	cause := context.Cause(ctx)
+	var no ask.NoAnswer
+	switch {
+	case cause == ask.ErrMinutes:
 		return spent("minutes")
-	case errCancelled:
+	case cause == errCancelled:
 		return failed(codeCancelled)
+	case errors.As(cause, &no):
+		return unanswered(no.Reason)
 	}
 	return failed(codeAgentFailed)
+}
+
+// unanswered is the outcome after a question nobody answered (PROTOCOL.md § Waiting for a person).
+func unanswered(reason string) outcome {
+	switch reason {
+	case ask.NeedsApproval:
+		return outcome{cannot: "needs_approval"}
+	case ask.NeedsLogin, ask.NeedsAccess:
+		return outcome{cannot: "no_access"}
+	}
+	return outcome{cannot: "unclear"}
 }
 
 // waitIdle returns when no process of an earlier run is alive.
@@ -412,14 +437,18 @@ func (w *work) waitIdle(ctx context.Context) *outcome {
 }
 
 // once does one run of the harness and returns its output, or how the task ended.
-func (w *work) once(ctx context.Context, text string, deadline time.Time) (string, *outcome) {
+func (w *work) once(ctx context.Context, text string) (string, *outcome) {
 	if out := w.waitIdle(ctx); out != nil {
 		return "", out
 	}
 	o, tm := &w.m.o, w.m.o.Timings
-	key, closeKey := o.Proxy.Open(w.counted)
-	defer closeKey()
-	left := int64(time.Until(deadline)/time.Second) + 1
+	w.clock.RunStarts()
+	key, closeKey := o.Proxy.Open(ctx, w.counted, w.clock)
+	end := func() { w.clock.RunEnds(); closeKey() }
+	defer end()
+	// The runner's last limit has room for the waits, also when nobody may answer yet: a computer can be
+	// paired during the run.
+	left := min(max(int64(w.clock.Left()/time.Second)+1, 1)+o.Def.Waits.MaxTotalSeconds, maxMinutes*60)
 
 	// Not ctx: the run is ended by a cancel first, so the runner can say how it went.
 	rctx, drop := context.WithCancel(context.Background())
@@ -431,7 +460,7 @@ func (w *work) once(ctx context.Context, text string, deadline time.Time) (strin
 	over := make(chan answered, 1)
 	go func() {
 		r, err := o.Runner.Run(rctx, harness.Request{RunID: w.j.id, Prompt: text,
-			Model: harness.Model{BaseURL: o.ProxyURL + "/v1", APIKey: key}, MaxSeconds: max(left, 1)})
+			Model: harness.Model{BaseURL: o.ProxyURL + "/v1", APIKey: key}, MaxSeconds: left})
 		over <- answered{r, err}
 	}()
 	counts := make(chan harness.Counts)
@@ -452,10 +481,11 @@ func (w *work) once(ctx context.Context, text string, deadline time.Time) (strin
 		}
 	}()
 
-	// stop ends the run. The key goes first, so a harness that does not stop cannot spend.
+	// stop ends the run. The key goes first, and an open question with it, so a harness that does not
+	// stop cannot spend.
 	stop := func(out outcome) (string, *outcome) {
 		closed := make(chan struct{})
-		go func() { closeKey(); close(closed) }()
+		go func() { end(); close(closed) }()
 		_ = o.Runner.Cancel(context.Background(), w.j.id)
 		select {
 		case r := <-over:
@@ -472,7 +502,7 @@ func (w *work) once(ctx context.Context, text string, deadline time.Time) (strin
 	for {
 		select {
 		case r := <-over:
-			closeKey() // calls under way get a moment, so the counters are right
+			end() // calls under way get a moment, so the counters are right
 			w.saw(r.Result)
 			if part := w.spentPart(); part != "" {
 				out := spent(part)
@@ -499,6 +529,8 @@ func (w *work) once(ctx context.Context, text string, deadline time.Time) (strin
 			return stop(spent(w.counted.Part()))
 		case <-silent.C:
 			return stop(failed(codeTimeout))
+		case <-w.clock.Changed():
+			w.tell()
 		case n := <-counts:
 			silent.Reset(tm.Silent)
 			w.now = w.now.Max(n)
@@ -540,12 +572,13 @@ func (w *work) spentPart() string {
 	return ""
 }
 
-// tell sends a progress frame when one is due and a counter changed.
+// tell sends a progress frame: at once when a wait started or ended, else when one is due and a
+// counter changed. Time that passes in a wait is no change.
 func (w *work) tell() {
-	c := w.counters()
-	if c == w.sent || time.Since(w.sentAt) < w.m.o.Timings.Progress {
+	c, p := w.counters(), w.clock.Wait()
+	if p.Waits == w.waits && (c == w.sent || time.Since(w.sentAt) < w.m.o.Timings.Progress) {
 		return
 	}
-	w.sent, w.sentAt = c, time.Now()
-	w.m.progress(w.j.id, c)
+	w.sent, w.sentAt, w.waits = c, time.Now(), p.Waits
+	w.m.progress(w.j.id, c, p)
 }

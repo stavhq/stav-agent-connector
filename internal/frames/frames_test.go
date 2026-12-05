@@ -49,6 +49,34 @@ func TestBadChallenges(t *testing.T) {
 	}
 }
 
+func TestWelcome(t *testing.T) {
+	const ids = `"agent_id":"00000000-0000-4000-8000-000000000001","team_id":"00000000-0000-4000-8000-000000000002"`
+	// Split so the publish workflow's secret check does not match it.
+	const key = "sk_stav_live_" + "TESTONLY_not_a_real_key_0000000000000000"
+	withKey := `{"type":"welcome",` + ids + `,"api_key":"` + key + `"}`
+	for _, c := range []struct {
+		raw              string
+		token, inKeyMode bool // is it taken after this auth
+		key              string
+	}{
+		{withKey, true, true, key},
+		{`{"type":"welcome",` + ids + `}`, false, true, ""},
+		{`{"type":"welcome",` + ids + `,"api_key":null}`, false, false, ""},
+		{`{"type":"welcome",` + ids + `,"api_key":""}`, false, false, ""},
+		{`{"type":"welcome",` + ids + `,"api_key":"` + key + ` "}`, false, false, ""},
+		{`{"type":"welcome",` + ids + `,"key":"` + key + `"}`, false, false, ""},
+		{`{"type":"welcome",` + ids + `,"api_key":"` + key + `","x":1}`, false, false, ""},
+		{`{"type":"welcome","agent_id":"a","team_id":"b","api_key":"` + key + `"}`, false, false, ""},
+	} {
+		for tokenMode, ok := range map[bool]bool{true: c.token, false: c.inKeyMode} {
+			w, err := ParseWelcome([]byte(c.raw), tokenMode)
+			if (err == nil) != ok || ok && w.APIKey != c.key || !ok && w != (Welcome{}) {
+				t.Errorf("token mode %v: %s: %v", tokenMode, c.raw, err)
+			}
+		}
+	}
+}
+
 func TestIncoming(t *testing.T) {
 	id := strings.Repeat("0f", 16)
 	if in, err := ParseIncoming([]byte(`{"type":"cancel","task_id":"` + id + `"}`)); err != nil || in.TaskID != id {
@@ -84,11 +112,18 @@ func TestBuildersRefuse(t *testing.T) {
 		return func() ([]byte, error) { return BuildCannot(id, reason, missing, part, ok) }
 	}
 	progress := func(c Counters) func() ([]byte, error) {
-		return func() ([]byte, error) { return BuildProgress(id, c) }
+		return func() ([]byte, error) { return BuildProgress(id, c, Wait{}) }
 	}
 	for name, build := range map[string]func() ([]byte, error){
 		"accepted: bad id":             func() ([]byte, error) { return BuildAccepted("x") },
-		"progress: bad id":             func() ([]byte, error) { return BuildProgress(strings.ToUpper(id), ok) },
+		"progress: bad id":             func() ([]byte, error) { return BuildProgress(strings.ToUpper(id), ok, Wait{}) },
+		"progress: a reason, no wait":  func() ([]byte, error) { return BuildProgress(id, ok, Wait{Reason: "needs_answer"}) },
+		"progress: a wait, no reason":  func() ([]byte, error) { return BuildProgress(id, ok, Wait{Waits: 1}) },
+		"progress: unknown reason":     func() ([]byte, error) { return BuildProgress(id, ok, Wait{Reason: "say yes", Waits: 1}) },
+		"progress: a reason when over": func() ([]byte, error) { return BuildProgress(id, ok, Wait{Reason: "needs_answer", Waits: 2}) },
+		"progress: three waits":        func() ([]byte, error) { return BuildProgress(id, ok, Wait{Reason: "needs_answer", Waits: 5}) },
+		"progress: waited too long":    func() ([]byte, error) { return BuildProgress(id, ok, Wait{Waits: 2, Waited: 901}) },
+		"progress: time, no wait":      func() ([]byte, error) { return BuildProgress(id, ok, Wait{Waited: 1}) },
 		"done: no checked fields":      func() ([]byte, error) { return BuildDone(id, answer.Fields{}, ok) },
 		"failed: text as a code":       func() ([]byte, error) { return BuildFailed(id, "the disk is full") },
 		"failed: bad counters":         func() ([]byte, error) { return BuildFailed(id, "cancelled", Counters{ToolCalls: -1}) },

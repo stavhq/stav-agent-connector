@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stavhq/stav-agent-connector/internal/access"
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/codeindex"
 	"github.com/stavhq/stav-agent-connector/internal/crossinglog"
 	"github.com/stavhq/stav-agent-connector/internal/definition"
@@ -122,6 +123,7 @@ type rig struct {
 	opts   Options
 	set    access.Set
 	setErr error
+	may    atomic.Bool // a paired computer may answer
 
 	mu   sync.Mutex
 	sent []string
@@ -138,6 +140,9 @@ func newRig(t *testing.T, do func(ctx context.Context, r harness.Request) harnes
 		t.Fatal(err)
 	}
 	gw := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if b, _ := io.ReadAll(r.Body); bytes.Contains(b, []byte("SLOW")) {
+			time.Sleep(700 * time.Millisecond)
+		}
 		w.Header().Set("X-Stav-Cost", "0.01")
 		w.Header().Set("X-Stav-Cost-Currency", "NOK")
 		fmt.Fprint(w, `{"usage":{"prompt_tokens":10,"completion_tokens":5}}`)
@@ -152,7 +157,8 @@ func newRig(t *testing.T, do func(ctx context.Context, r harness.Request) harnes
 	front := httptest.NewServer(proxy)
 	t.Cleanup(func() { gw.Close(); runner.CloseClientConnections(); runner.Close(); front.Close() })
 	r.opts = Options{Def: def, Dir: dir, Crossings: crossinglog.New(dir.Path), Log: log, Runner: harness.New(runner.URL, ""), Proxy: proxy, Feed: watch,
-		ProxyURL: front.URL, Index: func() *codeindex.Index { return nil },
+		ProxyURL: front.URL, Desk: ask.New(ask.Options{MayAnswer: r.may.Load, Log: log, MaxWaits: 2, MaxWait: time.Minute, MinLeft: time.Millisecond}),
+		Index:  func() *codeindex.Index { return nil },
 		Access: func(context.Context) (access.Set, error) { return r.set, r.setErr },
 		Timings: Timings{Poll: 5 * time.Millisecond, Progress: 20 * time.Millisecond, Unreachable: 100 * time.Millisecond,
 			Busy: 200 * time.Millisecond, Silent: 200 * time.Millisecond, StopWait: 300 * time.Millisecond}}
@@ -262,7 +268,7 @@ func TestDone(t *testing.T) {
 		t.Fatal(f)
 	}
 	q := r.run.runs[0]
-	if q.RunID != idA || !strings.Contains(q.Prompt, "Is the refill there?") || q.MaxSeconds < 290 || q.MaxSeconds > 301 || len(q.Model.APIKey) < 40 {
+	if q.RunID != idA || !strings.Contains(q.Prompt, "Is the refill there?") || q.MaxSeconds < 1190 || q.MaxSeconds > 1201 || len(q.Model.APIKey) < 40 {
 		t.Fatalf("%+v", q)
 	}
 	if call(q) != 503 {

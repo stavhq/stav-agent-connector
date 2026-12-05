@@ -47,12 +47,18 @@ func FromTools(raw []byte, def *definition.Definition) (Set, error) {
 			s.Unclassified++
 			continue
 		}
-		s.add(def, code)
+		if code != "" {
+			s.add(def, code)
+		}
 	}
 	s.sort()
 	return s, nil
 }
 
+// person is the system of a tool that only asks a person through the connector. It reaches nothing.
+const person = "person"
+
+// classify returns a tool's access code, "" for one that needs none, and false for one it cannot place.
 func classify(tool any, def *definition.Definition) (string, bool) {
 	t, ok := tool.(*strictjson.Object)
 	if !ok || !t.HasExactKeys("name", "system", "read_only") {
@@ -62,6 +68,9 @@ func classify(tool any, def *definition.Definition) (string, bool) {
 	system, ok2 := t.Values["system"].(string)
 	if !ok1 || !ok2 || name == "" || system == "" {
 		return "", false
+	}
+	if system == person {
+		return "", true
 	}
 	if t.Values["read_only"] == true {
 		if _, has := def.AccessCode(system + ".read"); has {

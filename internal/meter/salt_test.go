@@ -137,7 +137,7 @@ func TestOneSaltForOneTask(t *testing.T) {
 		t.Fatal(first)
 	}
 	r.end()
-	r.key, r.end = r.proxy.Open(r.task) // the repair run
+	r.key, r.end = r.proxy.Open(t.Context(), r.task, nil) // the repair run
 	if send() != first {
 		t.Fatal("the salt changed inside the task: its own cache cannot work")
 	}

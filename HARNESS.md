@@ -65,6 +65,9 @@ in `definitions/v1.json`. Four that are easy to mix up:
 These four have a read code only. A tool for one of them that can also write keeps the agent
 offline.
 
+One more `system` is not in that list: **`person`**, for a tool that only asks a person through the
+connector (§ Asking a person). It gets no access code, whatever `read_only` says.
+
 ### `POST /v1/runs`
 
 ```json
@@ -82,11 +85,13 @@ The runner starts the harness with this prompt and answers **when it has ended**
 - `status`: `finished`, `failed` (the harness exited with an error), `timeout` (`max_seconds` was
   over and the runner killed it) or `cancelled`.
 - `output`: what the harness answered, at most 1 MiB. Longer output keeps its end.
+- `max_seconds` is a last limit for the runner. It is up to 900 s more than the task's minutes, for the time
+  a person is asked. The connector keeps the real clock.
 - `409 {"error": "busy"}` while a run is alive. `400 {"error": "bad_request"}` for a bad body.
 - If the connector drops the connection, the runner ends the run.
 
 The same `run_id` can come a second time, after the first has ended: that is the one repair try
-after an answer the connector could not use.
+after an answer the connector could not use. Its `prompt` holds what a person answered in the first try.
 
 ### `GET /v1/runs/{run_id}`
 
@@ -153,6 +158,65 @@ model needs nothing more.
 
 Its other refusals: 401 `unauthorized`, 503 `no_run`, 404 `not_found`, 413 `too_large`,
 400 `bad_request`, 502 `gateway_unreachable`.
+
+## Asking a person
+
+A harness can ask the people who watch the agent (`WATCH.md` § 6). It is the only way: a prompt on the
+harness's own screen reaches nobody.
+
+```
+stav-agent-connector ask --reason needs_approval "Reading table payouts takes a lock for about 10 s. May I?"
+stav-agent-connector ask --reason needs_answer --choice prod --choice staging "Which database do you mean?"
+```
+
+It is for a harness that can run a command. It reads `STAV_BASE_URL` and `STAV_API_KEY`, waits, and
+prints the answer. Exit code 0: there is an answer. 3: nobody can be asked any more in this task, go on
+without. 1: anything else. A harness with tools of its own makes the same call:
+
+### `POST {base_url}/ask`
+
+With the run's key, as a model call. At most 64 KiB.
+
+```json
+{"reason": "needs_answer", "text": "Which database do you mean?", "choices": ["prod", "staging"]}
+```
+
+| `reason` | When | Choices when none are given |
+|---|---|---|
+| `needs_approval` | a person must say yes or no | `yes`, `no` |
+| `needs_login` | a person must sign in somewhere on the data side | `done`, `no` |
+| `needs_access` | a person must give access on the data side. An answer gives no access by itself | `done`, `no` |
+| `needs_answer` | anything else | none: the person writes a line of text |
+
+`text` is 1 to 8,000 characters. `choices`, when given, is 1 to 8 different texts of 1 to 200
+characters. Characters are Unicode code points, and a text is not only white space. No other keys.
+
+The call is held for at most 50 s. Then one of:
+
+```json
+{"state": "answered", "answer": "staging"}
+{"state": "waiting"}
+{"state": "too_many"}
+```
+
+- **`waiting`: send the same question again**, until there is an answer. The same question is the same
+  `reason`, `text` and `choices`. It joins the open question, also after a broken connection.
+- **The same question in the same task gets the same answer.** The person is not asked twice. So write
+  in the text what it is about.
+- One question is open at a time. Another one waits for its turn.
+- `too_many`: the task has asked twice already, or under a minute is left to wait. The run goes on.
+- The task's clock stands still while a question is open and no model call is under way. Both questions
+  together can take 15 minutes. With no answer by then, the run is stopped and the task ends.
+- It ends at once when no paired computer may answer (`stav-agent-connector pair --can-answer`). When the last
+  one is removed while a question is open, it ends with the next call.
+- The question, the answer and who gave it stay in the task's report on this machine.
+
+Refusals: 401 `unauthorized`, 503 `no_run`, 413 `too_large`, 400 `bad_request`, 429 `too_many_calls`
+(more than 8 of these calls at once).
+
+The connector's prompt tells the model how to ask, but only when a paired computer may answer. It names the
+command. Turn off a question tool that is built into the harness. When the harness has a tool that makes
+this call, its description must say that it asks through the Stav Agent Connector.
 
 ## The runner in the box
 

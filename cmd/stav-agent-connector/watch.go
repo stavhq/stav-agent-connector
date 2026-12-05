@@ -8,11 +8,13 @@ import (
 	"io"
 	"log/slog"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 	"text/tabwriter"
 	"time"
 
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/config"
 	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
@@ -32,13 +34,20 @@ var (
 
 // watch keeps the connection for paired computers until ctx ends. It needs no harness and no task,
 // and nothing about it can stop the agent.
-func (c *common) watch(ctx context.Context, dir *state.Dir, f *feed.Feed, log *slog.Logger) {
+func (c *common) watch(ctx context.Context, dir *state.Dir, f *feed.Feed, desk *ask.Desk, log *slog.Logger) {
 	url, err := config.WatchURL(c.relay)
 	if err != nil {
 		log.Warn("watch_off", "error", err.Error())
 		return
 	}
-	watch.Run(ctx, watch.Options{URL: url, Version: version, Dir: dir, Site: c.cfg.Portal, Feed: f, Log: log})
+	watch.Run(ctx, watch.Options{URL: url, Version: version, Dir: dir, Site: c.cfg.Portal, Feed: f, Desk: desk, Log: log})
+}
+
+// mayBeAsked reports whether a paired computer may answer the harness's questions. Nobody may when the
+// list cannot be read.
+func mayBeAsked(dir *state.Dir) bool {
+	list, err := dir.Devices()
+	return err == nil && slices.ContainsFunc(list, func(d state.Device) bool { return d.CanAnswer })
 }
 
 // openState opens the state directory of an enrolled connector, for `pair` and `devices`.

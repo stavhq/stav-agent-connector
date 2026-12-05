@@ -7,10 +7,11 @@
 //	stav-agent-connector pair                   as the connector's own OS user: let a person's computer watch
 //	stav-agent-connector devices                as the connector's own OS user: the paired computers
 //	stav-agent-connector runner … -- command    the runner in the box (HARNESS.md), as the harness's user
+//	stav-agent-connector ask … "question"       the harness, while a task runs: ask a person (HARNESS.md)
 //	stav-agent-connector version
 //
-// The enrolment token comes from STAV_AGENT_TOKEN. --token works too, but a flag shows in the
-// process list, where the harness's user could read it and enrol first. The
+// enrol asks for the enrolment token. A script puts it in STAV_AGENT_TOKEN. --token works too, but a
+// flag shows in the process list, where the harness's user could read it and enrol first. The
 // relay is wss://relay.stav.ai/agent unless --relay, STAV_AGENT_RELAY_URL or the settings file
 // say otherwise. The settings file is /etc/stav-agent-connector/config.json unless --config or
 // STAV_AGENT_CONFIG say otherwise; the state directory comes from --state-dir,
@@ -33,7 +34,10 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/term"
+
 	"github.com/stavhq/stav-agent-connector/internal/access"
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/codeindex"
 	"github.com/stavhq/stav-agent-connector/internal/config"
 	"github.com/stavhq/stav-agent-connector/internal/crossinglog"
@@ -52,7 +56,7 @@ import (
 )
 
 // version is set at release with -ldflags "-X main.version=N.N.N".
-var version = "0.1.0"
+var version = "0.2.0"
 
 // Exit codes. The systemd unit lists 3 and 4 in RestartPreventExitStatus.
 const (
@@ -97,6 +101,8 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return cmdDevices(args[1:], stdout, stderr)
 	case "runner":
 		return cmdRunner(ctx, args[1:], stderr, log)
+	case "ask":
+		return cmdAsk(ctx, args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -107,13 +113,13 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 
 func usage(w io.Writer) {
 	fmt.Fprint(w, `usage:
-  STAV_AGENT_TOKEN=sda_… in the environment, then:
-  stav-agent-connector enrol [--relay URL] [--config FILE] [--state-dir DIR]
+  stav-agent-connector enrol [--relay URL] [--config FILE] [--state-dir DIR]   (asks for the token, or reads STAV_AGENT_TOKEN)
   stav-agent-connector probe [--config FILE] [--state-dir DIR]
   stav-agent-connector run   [--relay URL] [--config FILE] [--state-dir DIR]
   stav-agent-connector pair [--can-answer] [--config FILE] [--state-dir DIR]
   stav-agent-connector devices [remove ID] [--config FILE] [--state-dir DIR]
   stav-agent-connector runner --listen IP:PORT|unix:///PATH --token-file FILE --tools FILE -- COMMAND [ARG …]
+  stav-agent-connector ask --reason needs_approval|needs_login|needs_access|needs_answer [--choice TEXT …] "QUESTION"
   stav-agent-connector version
 `)
 }
@@ -357,7 +363,13 @@ func cmdEnrol(ctx context.Context, args []string, stdout, stderr io.Writer, log 
 	if token == "" {
 		token = os.Getenv("STAV_AGENT_TOKEN")
 	}
-	if token == "" {
+	if token == "" && term.IsTerminal(int(os.Stdin.Fd())) {
+		var err error
+		if token, err = askToken(ctx, os.Stdin, stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+	} else if token == "" {
 		fmt.Fprintln(stderr, "put the enrolment token in STAV_AGENT_TOKEN")
 		return exitUsage
 	}
@@ -453,15 +465,17 @@ func (c *common) serve(ctx context.Context, dir *state.Dir, decide link.Decider,
 	proxy := meter.New(c.cfg.GatewayURL, version, dir.StavKey, dir.Key, log)
 	steps := feed.New()
 	proxy.SetFeed(steps)
+	desk := ask.New(ask.Options{MayAnswer: func() bool { return mayBeAsked(dir) }, Log: log,
+		MaxWaits: int64(c.def.Waits.MaxPerTask), MaxWait: time.Duration(c.def.Waits.MaxTotalSeconds) * time.Second})
 	tasks, err := task.New(task.Options{Def: c.def, Dir: dir, Crossings: crossings, Log: log, Runner: c.runner, Proxy: proxy,
-		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Feed: steps, Timings: c.timings})
+		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Feed: steps, Desk: desk, Timings: c.timings})
 	if err != nil {
 		return err
 	}
 	ctx, stop := context.WithCancel(ctx)
 	watched := make(chan struct{})
 	defer func() { stop(); <-watched }()
-	go func() { defer close(watched); c.watch(ctx, dir, steps, log) }()
+	go func() { defer close(watched); c.watch(ctx, dir, steps, desk, log) }()
 	proxyFailed := make(chan error, 1)
 	if c.runner != nil {
 		l, err := net.Listen("tcp", c.cfg.ModelProxyListen)

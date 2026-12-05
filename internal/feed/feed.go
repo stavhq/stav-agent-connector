@@ -162,12 +162,14 @@ func label(s string) string {
 type Reader struct {
 	f    *Feed
 	bell chan struct{}
+	past chan struct{} // closed when the steps that were there when the viewer came are given
 
 	// Under f.mu.
 	closed bool
 	next   int64 // the number of the step to give
 	old    int64 // the last step that was there when the viewer came
 	catch  bool  // the viewer still reads what was there, at its own speed
+	given  bool  // past is closed
 	full   bool  // steps came while the window was full: they are left out
 	sent   []sent
 	unread int
@@ -181,14 +183,14 @@ type sent struct {
 // Attach gives the task's steps after the number after, and then the new ones.
 func (f *Feed) Attach(after int64) *Reader {
 	if f == nil {
-		return &Reader{}
+		return &Reader{past: make(chan struct{})}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if after < 0 || after > f.n {
 		after = 0
 	}
-	r := &Reader{f: f, bell: make(chan struct{}, 1), next: after + 1, old: f.n}
+	r := &Reader{f: f, bell: make(chan struct{}, 1), past: make(chan struct{}), next: after + 1, old: f.n}
 	if after == 0 {
 		r.next = f.begin // a new viewer missed nothing of the tasks before
 	}
@@ -219,6 +221,10 @@ func (r *Reader) take() ([]byte, error) {
 	r.f.mu.Lock()
 	defer r.f.mu.Unlock()
 	f := r.f
+	if r.next > r.old && !r.given {
+		r.given = true
+		close(r.past)
+	}
 	switch {
 	case r.closed:
 		return nil, ErrClosed
@@ -255,6 +261,9 @@ func (r *Reader) take() ([]byte, error) {
 	r.next++
 	return b, nil
 }
+
+// Past is closed when Next has given the steps that were there at Attach, and was called again.
+func (r *Reader) Past() <-chan struct{} { return r.past }
 
 // Read tells that the viewer has shown the steps up to n.
 func (r *Reader) Read(n int64) {

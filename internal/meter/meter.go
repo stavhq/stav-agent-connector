@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
 )
@@ -25,6 +26,9 @@ import (
 // MaxParallel is how many model calls may be under way at once. A fifth waits. It bounds how far a
 // task can go over its budget.
 const MaxParallel = 4
+
+// maxAsks is how many calls that ask a person may be held at once.
+const maxAsks = 8
 
 // closeWait is how long the end of a run waits for calls under way, so their cost is counted.
 const closeWait = 5 * time.Second
@@ -45,6 +49,8 @@ type Proxy struct {
 	log      *slog.Logger
 	slots    chan struct{}
 	waitCall time.Duration
+	asks     chan struct{}
+	holdAsk  time.Duration
 
 	feed     *feed.Feed
 	tapFault sync.Once
@@ -61,7 +67,8 @@ func (p *Proxy) SetFeed(f *feed.Feed) { p.feed = f }
 // connector's own key, which signs every call.
 func New(gateway, version string, stavKey func() (string, error), signKey func() (ed25519.PrivateKey, error), log *slog.Logger) *Proxy {
 	return &Proxy{gateway: gateway, version: version, stavKey: stavKey, signKey: signKey, client: newClient(), log: log,
-		slots: make(chan struct{}, MaxParallel), waitCall: closeWait}
+		slots: make(chan struct{}, MaxParallel), waitCall: closeWait,
+		asks: make(chan struct{}, maxAsks), holdAsk: ask.Hold}
 }
 
 // Task holds what a task has spent, over its run and its repair run.
@@ -174,14 +181,22 @@ type run struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	calls  sync.WaitGroup
+
+	person *ask.Task // nil: nobody can be asked
+	// asking ends when the run begins to close, or with the task. Calls that ask a person wait for
+	// nothing after it, so they never hold up the end of a run.
+	asking  context.Context
+	stopAsk context.CancelFunc
 }
 
 // Open lets one run call models and returns its key. Close ends it: the key stops working at
-// once, calls under way get a moment to finish and are then cut off.
-func (p *Proxy) Open(t *Task) (key string, closeRun func()) {
+// once, calls under way get a moment to finish and are then cut off. ctx is the task's: calls that ask
+// person end with it.
+func (p *Proxy) Open(ctx context.Context, t *Task, person *ask.Task) (key string, closeRun func()) {
 	b := make([]byte, 32)
 	rand.Read(b) // never fails (crypto/rand)
-	r := &run{task: t, key: base64.RawURLEncoding.EncodeToString(b)}
+	r := &run{task: t, key: base64.RawURLEncoding.EncodeToString(b), person: person}
+	r.asking, r.stopAsk = context.WithCancel(ctx)
 	r.ctx, r.cancel = context.WithCancel(context.Background())
 	p.mu.Lock()
 	p.run = r
@@ -195,6 +210,7 @@ func (p *Proxy) close(r *run) {
 		p.run = nil
 	}
 	p.mu.Unlock()
+	r.stopAsk()
 	cut := time.AfterFunc(p.waitCall, r.cancel)
 	r.calls.Wait()
 	cut.Stop()

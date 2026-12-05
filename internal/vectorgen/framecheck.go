@@ -35,13 +35,36 @@ func connectorFrameOK(raw []byte, def *definition.Definition, form bits.Form, id
 	case "accepted":
 		return o.HasExactKeys("type", "task_id")
 	case "progress":
-		return o.HasExactKeys(append([]string{"type", "task_id", "waiting"}, counterKeys...)...) &&
-			o.Values["waiting"] == nil && countersOK(o)
+		return progressOK(o, def)
 	case "result":
 		return o.HasExactKeys(append([]string{"type", "task_id", "state", "fields", "reason", "missing",
 			"budget_part", "error_code"}, counterKeys...)...) && countersOK(o) && outcomeOK(o, def, form, idx)
 	}
 	return false
+}
+
+// progressOK checks the keys and the wait: `waits` and `waited_s` come together, from the first wait on,
+// and `waiting` is there exactly while `waits` is odd.
+func progressOK(o *strictjson.Object, def *definition.Definition) bool {
+	keys := append([]string{"type", "task_id", "waiting"}, counterKeys...)
+	waits := int64(0)
+	if _, has := o.Values["waits"]; has {
+		keys = append(keys, "waits", "waited_s")
+		var ok1, ok2 bool
+		waits, ok1 = strictjson.Int64In(o.Values["waits"], 1, 2*int64(def.Waits.MaxPerTask))
+		_, ok2 = strictjson.Int64In(o.Values["waited_s"], 0, def.Waits.MaxTotalSeconds)
+		if !ok1 || !ok2 {
+			return false
+		}
+	}
+	if !o.HasExactKeys(keys...) || !countersOK(o) {
+		return false
+	}
+	if waits%2 == 0 {
+		return o.Values["waiting"] == nil
+	}
+	s, ok := o.Values["waiting"].(string)
+	return ok && slices.Contains(def.WaitingReasons, s)
 }
 
 func outcomeOK(o *strictjson.Object, def *definition.Definition, form bits.Form, idx *codeindex.Index) bool {

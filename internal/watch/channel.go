@@ -12,7 +12,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/feed"
+	"github.com/stavhq/stav-agent-connector/internal/frames"
 	"github.com/stavhq/stav-agent-connector/internal/passkey"
 	"github.com/stavhq/stav-agent-connector/internal/state"
 	"github.com/stavhq/stav-agent-connector/internal/watchwire"
@@ -30,7 +32,7 @@ type channel struct {
 	in     chan []byte
 	queued atomic.Int64
 	stop   chan string // the code to end with
-	cut    atomic.Bool // the view is over: no step goes out any more
+	cut    atomic.Bool // the view is over: no live frame goes out any more
 
 	session *watchwire.Session // set before the first sealed item
 	device  *state.Device      // under c.mu: the computer, from the moment it may see steps
@@ -66,11 +68,20 @@ func (ch *channel) send(it item) {
 
 // say sends one inner frame.
 func (ch *channel) say(frame any) {
+	ch.send(item{kind: watchwire.HeadData, data: encode(frame), ch: ch})
+}
+
+// tell sends one inner frame of a view, unless the view is over.
+func (ch *channel) tell(frame any) {
+	ch.send(item{kind: watchwire.HeadData, data: encode(frame), ch: ch, live: true})
+}
+
+func encode(frame any) []byte {
 	b, err := json.Marshal(frame)
 	if err != nil {
 		panic(err) // every frame here is made of text, numbers and booleans
 	}
-	ch.send(item{kind: watchwire.HeadData, data: b, ch: ch})
+	return b
 }
 
 func (ch *channel) run() {
@@ -181,7 +192,7 @@ func (ch *channel) hear(deadline time.Time) (inner, string) {
 			return nil, "protocol"
 		}
 		switch f.text("t") {
-		case "passkey", "resume", "read":
+		case "passkey", "resume", "read", "answer":
 			return f, ""
 		}
 	}
@@ -277,7 +288,10 @@ func (ch *channel) watch() string {
 	return ch.show(d, endsAt, after)
 }
 
-// show sends the steps until the view ends.
+// pastWait is how long an open question waits for a viewer that still reads the steps before it.
+const pastWait = 5 * time.Second
+
+// show sends the steps and the questions until the view ends.
 func (ch *channel) show(d state.Device, endsAt time.Time, after int64) (end string) {
 	h := ch.c.h
 	ch.c.mu.Lock()
@@ -288,12 +302,26 @@ func (ch *channel) show(d state.Device, endsAt time.Time, after int64) (end stri
 
 	h.Log.Info("watch_view_opened", "channel", ch.id, "computer", d.ID())
 	ch.send(item{kind: watchwire.HeadProven})
-	ch.say(map[string]any{"t": "open", "resume": base64.RawURLEncoding.EncodeToString(g.secret), "ends_at": endsAt.Unix(),
+	// Before open, so no question comes between the id in it and the first one the view is told of.
+	q, question := h.Desk.Attach(d.UserID, d.Name)
+	defer q.Close()
+	ch.say(openedFrame{T: "open", Resume: base64.RawURLEncoding.EncodeToString(g.secret), EndsAt: endsAt.Unix(),
 		// Both must say yes: the data side when it paired the computer, and Stav with each ticket.
-		"can_answer": d.CanAnswer && ch.open.MayAnswer})
+		CanAnswer: d.CanAnswer && ch.open.MayAnswer, Question: question})
 
 	r := h.Feed.Attach(after)
 	defer r.Close()
+	ch.c.wg.Go(func() {
+		if question != "" {
+			// A person who comes to answer sees first what the question is about.
+			select {
+			case <-ch.ctx.Done():
+			case <-r.Past():
+			case <-time.After(pastWait):
+			}
+		}
+		ch.questions(q)
+	})
 	ch.c.wg.Go(func() { ch.pump(r) })
 	for {
 		f, end := ch.hear(endsAt)
@@ -306,12 +334,53 @@ func (ch *channel) show(d state.Device, endsAt time.Time, after int64) (end stri
 		default:
 			return end
 		}
-		n, ok := f.count("n")
-		if f.text("t") != "read" || !ok {
+		switch f.text("t") {
+		case "read":
+			n, ok := f.count("n")
+			if !ok {
+				return "protocol"
+			}
+			r.Read(n)
+		case "answer":
+			id := f.text("id")
+			if code := ch.reply(q, d, id, f.reply()); code != "" {
+				if !frames.TaskIDOK(id) { // the same form; the viewer's own words do not go back
+					id = ""
+				}
+				ch.tell(refusedFrame{T: "answer_refused", ID: id, Code: code})
+			}
+		default:
 			return "protocol"
 		}
-		r.Read(n)
 	}
+}
+
+// questions tells the view of each question and how it ended. The window of the steps does not hold
+// for them.
+func (ch *channel) questions(q *ask.View) {
+	for {
+		e, err := q.Next(ch.ctx)
+		if err != nil {
+			return
+		}
+		ch.tell(questionFrame(e))
+	}
+}
+
+// reply takes an answer. It returns the code of the refusal, or "".
+func (ch *channel) reply(q *ask.View, d state.Device, id string, r ask.Reply) string {
+	// The list again, for each answer: the same computer must still be on it, as it was.
+	now, ok := ch.c.h.paired(d.PublicKey, d.UserID)
+	if !ok || now != d || !d.CanAnswer || !ch.open.MayAnswer {
+		return "not_allowed"
+	}
+	switch err := q.Answer(id, r); {
+	case errors.Is(err, ask.ErrOver):
+		return "over"
+	case err != nil:
+		return "bad_answer"
+	}
+	return ""
 }
 
 func (ch *channel) bye(code string) string {
@@ -330,18 +399,57 @@ func (ch *channel) pump(r *feed.Reader) {
 		cancel()
 		switch {
 		case err == nil:
-			ch.send(item{kind: watchwire.HeadData, data: step, ch: ch, step: true})
+			ch.send(item{kind: watchwire.HeadData, data: step, ch: ch, live: true})
 		case !errors.Is(err, context.DeadlineExceeded):
 			return
 		}
 		if !time.Now().Before(next) {
-			ch.send(item{kind: watchwire.HeadData, data: []byte(`{"t":"alive"}`), ch: ch, step: true})
+			ch.send(item{kind: watchwire.HeadData, data: []byte(`{"t":"alive"}`), ch: ch, live: true})
 			next = time.Now().Add(every)
 		}
 	}
 }
 
 // --- frames ---
+
+type openedFrame struct {
+	T         string `json:"t"`
+	Resume    string `json:"resume"`
+	EndsAt    int64  `json:"ends_at"`
+	CanAnswer bool   `json:"can_answer"`
+	Question  string `json:"question,omitempty"`
+}
+
+type askFrame struct {
+	T       string   `json:"t"`
+	ID      string   `json:"id"`
+	Task    string   `json:"task"`
+	Reason  string   `json:"reason"`
+	Text    string   `json:"text"`
+	Choices []string `json:"choices,omitempty"`
+	EndsAt  int64    `json:"ends_at"`
+}
+
+type askOverFrame struct {
+	T     string `json:"t"`
+	ID    string `json:"id"`
+	State string `json:"state"`
+	You   bool   `json:"you"`
+}
+
+type refusedFrame struct {
+	T    string `json:"t"`
+	ID   string `json:"id"`
+	Code string `json:"code"`
+}
+
+// questionFrame is what a viewer is told of a question.
+func questionFrame(e ask.Event) any {
+	if e.State != "" {
+		return askOverFrame{T: "ask_over", ID: e.ID, State: e.State, You: e.You}
+	}
+	return askFrame{T: "ask", ID: e.ID, Task: e.Task, Reason: e.Q.Reason, Text: e.Q.Text, Choices: e.Q.Choices, EndsAt: e.EndsAt.Unix()}
+}
 
 // inner is one JSON object. Its keys are compared byte for byte, and unknown ones are skipped.
 type inner map[string]json.RawMessage
@@ -369,6 +477,25 @@ func (f inner) count(key string) (int64, bool) {
 		return 0, false
 	}
 	return *n, true
+}
+
+// reply reads an answer to a question. One that is not a whole number or a text, or is both, gives an
+// empty Reply, which fits no question.
+func (f inner) reply() (r ask.Reply) {
+	choice, hasChoice := f["choice"]
+	text, hasText := f["text"]
+	switch {
+	case hasChoice && hasText:
+	case hasChoice:
+		if json.Unmarshal(choice, &r.Choice) != nil {
+			return ask.Reply{}
+		}
+	case hasText:
+		if json.Unmarshal(text, &r.Text) != nil {
+			return ask.Reply{}
+		}
+	}
+	return r
 }
 
 func (f inner) answer() passkey.Answer {

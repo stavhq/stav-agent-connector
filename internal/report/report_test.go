@@ -3,6 +3,7 @@ package report
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -20,6 +21,9 @@ func TestWriteAndPrune(t *testing.T) {
 	}
 	if _, err := os.Stat(old); err == nil {
 		t.Fatal("an old report is kept")
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "reports", "new.json")); strings.Contains(string(b), "questions") {
+		t.Fatal("a report without a question names them")
 	}
 	d, _ := os.Stat(filepath.Join(dir, "reports"))
 	f, err := os.Stat(filepath.Join(dir, "reports", "new.json"))

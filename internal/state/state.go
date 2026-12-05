@@ -50,7 +50,9 @@ const (
 )
 
 // ErrNotEnrolled: no agent.json yet.
-var ErrNotEnrolled = errors.New("not enrolled: run `stav-agent-connector enrol` with the token in STAV_AGENT_TOKEN first")
+var ErrNotEnrolled = errors.New("not enrolled: run `stav-agent-connector enrol` with the enrolment token first")
+
+var errNotAStavKey = errors.New("the welcome carried a value that is not a Stav key")
 
 // Dir is an opened, checked state directory.
 type Dir struct {
@@ -307,6 +309,18 @@ func (d *Dir) StavKey() (string, error) {
 	return k, nil
 }
 
+// ReplaceStavKey stores the Stav key a welcome carries after a rotation. Everything else stays: the
+// connector is the same one, with the same key of its own, paired computers and outbox. When it fails
+// the key before is still there.
+func (d *Dir) ReplaceStavKey(stavKey string) error {
+	if !StavKeyOK(stavKey) {
+		return errNotAStavKey
+	}
+	kb := []byte(stavKey + "\n")
+	defer clear(kb)
+	return d.write(StavKeyFile, kb)
+}
+
 // Agent reads agent.json.
 func (d *Dir) Agent() (Agent, error) {
 	raw, err := d.read(AgentFile)
@@ -334,15 +348,13 @@ func (d *Dir) CommitEnrolment(a Agent, stavKey string) error {
 		return errors.New("the welcome carried an invalid agent or workspace id")
 	}
 	if !StavKeyOK(stavKey) {
-		return errors.New("the welcome carried a value that is not a Stav key")
+		return errNotAStavKey
 	}
 	// First: a computer paired before must never meet the new credential.
 	if err := d.forgetWatch(); err != nil {
 		return err
 	}
-	kb := []byte(stavKey + "\n")
-	defer clear(kb)
-	if err := d.write(StavKeyFile, kb); err != nil {
+	if err := d.ReplaceStavKey(stavKey); err != nil {
 		return err
 	}
 	ab, err := json.Marshal(a)

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stavhq/stav-agent-connector/internal/ask"
 	"github.com/stavhq/stav-agent-connector/internal/testkeys"
 )
 
@@ -32,6 +33,7 @@ type rig struct {
 	key   string
 	end   func()
 	log   *bytes.Buffer
+	desk  *ask.Desk // see person
 
 	keyErr error // the connector's own key cannot be read
 
@@ -61,7 +63,7 @@ func newRig(t *testing.T, tokens, costMicro int64, gateway http.HandlerFunc) *ri
 	t.Cleanup(srv.Close)
 	r.url = srv.URL
 	r.task = NewTask(taskID, tokens, costMicro)
-	r.key, r.end = r.proxy.Open(r.task)
+	r.key, r.end = r.proxy.Open(t.Context(), r.task, nil)
 	t.Cleanup(r.end)
 	return r
 }
@@ -253,7 +255,7 @@ func TestTheKeyComesFirst(t *testing.T) {
 	if code := try("POST", surfaceChat, http.Header{"X-Api-Key": {old}}); code != 503 {
 		t.Error("no run:", code)
 	}
-	key, end := r.proxy.Open(r.task)
+	key, end := r.proxy.Open(t.Context(), r.task, nil)
 	defer end()
 	if key == old || try("POST", surfaceChat, http.Header{"X-Api-Key": {old}}) != 401 {
 		t.Error("an ended run's key still works")

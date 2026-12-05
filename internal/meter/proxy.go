@@ -78,6 +78,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer run.calls.Done()
+	if r.Method == http.MethodPost && r.URL.Path == pathAsk {
+		p.ask(w, r, run)
+		return
+	}
 	rc := http.NewResponseController(w)
 	cutOff := make(chan struct{})
 	stop := context.AfterFunc(run.ctx, func() {
@@ -146,6 +150,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tap.sent()
+	// The task's clock runs from here to the end of the answer. A call that waits for a slot does not
+	// count: four others are under way then, and they do.
+	run.person.CallStarts()
+	defer run.person.CallEnds()
 	resp, err := p.send(run, surface, r.Header, body)
 	if err != nil {
 		tap.refused("gateway_unreachable")

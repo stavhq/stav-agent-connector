@@ -124,7 +124,7 @@ type RefusedError struct{ Code string }
 
 func (e *RefusedError) Error() string {
 	return "Stav refused this agent's credential (" + e.Code + "). It will not be tried again: " +
-		"ask a workspace owner or admin for a new enrolment token and run `stav-agent-connector enrol` with it in STAV_AGENT_TOKEN"
+		"ask a workspace owner or admin for a new enrolment token and run `stav-agent-connector enrol` with it"
 }
 
 // ErrReplaced: a newer connection for the same agent replaced this one (close 4000).
@@ -439,6 +439,17 @@ func session(ctx context.Context, o Options, token string) (out outcome) {
 		out.err = errors.New("the relay welcomed a different agent than the one stored")
 		ws.Close(websocket.StatusPolicyViolation, "protocol")
 		return out
+	} else if w.APIKey != "" {
+		// A person rotated the key. Without a hello Stav makes another one for the next connection, so
+		// one that could not be stored is not lost.
+		err := o.Dir.ReplaceStavKey(w.APIKey)
+		w.APIKey = ""
+		if err != nil {
+			out.err = fmt.Errorf("storing the agent's new Stav key failed: %w", err)
+			ws.Close(websocket.StatusNormalClosure, "")
+			return out
+		}
+		o.Log.Info("key_renewed", "agent_id", w.AgentID)
 	}
 	out.upAt = time.Now()
 	o.Log.Info("welcome", "agent_id", w.AgentID)

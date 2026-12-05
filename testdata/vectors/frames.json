@@ -1169,6 +1169,20 @@
       "expect": "ok"
     },
     {
+      "name": "built_progress_waiting",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_answer\",\"waits\":1,\"waited_s\":12,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "built": true,
+      "expect": "ok"
+    },
+    {
+      "name": "built_progress_waited",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":2,\"waited_s\":37,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "built": true,
+      "expect": "ok"
+    },
+    {
       "name": "built_done",
       "raw": "{\"type\":\"result\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"state\":\"done\",\"fields\":{\"a\":true},\"reason\":null,\"missing\":null,\"budget_part\":null,\"error_code\":null,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
       "form": "bool",
@@ -1508,8 +1522,134 @@
       "expect": "connector_invalid"
     },
     {
-      "name": "progress_waiting_reason",
+      "name": "progress_waiting_without_waits",
       "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_first_wait",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"waits\":1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "ok"
+    },
+    {
+      "name": "progress_first_wait_over",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":2,\"waited_s\":37,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "ok"
+    },
+    {
+      "name": "progress_second_wait",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_login\",\"waits\":3,\"waited_s\":37,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "ok"
+    },
+    {
+      "name": "progress_second_wait_over_most",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":4,\"waited_s\":900,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "ok"
+    },
+    {
+      "name": "progress_waiting_needs_answer",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_answer\",\"waits\":1,\"waited_s\":12,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "ok"
+    },
+    {
+      "name": "progress_waiting_needs_access",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_access\",\"waits\":1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "ok"
+    },
+    {
+      "name": "progress_waiting_reason_not_on_the_list",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_money\",\"waits\":1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waiting_reason_is_a_text",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"please say yes\",\"waits\":1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waiting_null_while_odd",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waiting_reason_while_even",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"waits\":2,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_zero",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":0,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_over",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"waits\":5,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_negative",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"waits\":-1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_fraction",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"waits\":1.0,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_true",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_approval\",\"waits\":true,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_null",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":null,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waited_over",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":2,\"waited_s\":901,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waited_negative",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":2,\"waited_s\":-1,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waited_text",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":2,\"waited_s\":\"37\",\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waits_alone",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waits\":2,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_waited_alone",
+      "raw": "{\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"waited_s\":2,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
       "form": "bool",
       "expect": "connector_invalid"
     },
@@ -1528,6 +1668,12 @@
     {
       "name": "progress_extra_key",
       "raw": "{\"note\":\"x\",\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":null,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "progress_wait_with_a_question",
+      "raw": "{\"text\":\"which one?\",\"type\":\"progress\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"waiting\":\"needs_answer\",\"waits\":1,\"waited_s\":0,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
       "form": "bool",
       "expect": "connector_invalid"
     },
@@ -1624,6 +1770,12 @@
     {
       "name": "result_with_waiting",
       "raw": "{\"waiting\":null,\"type\":\"result\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"state\":\"done\",\"fields\":{\"a\":true},\"reason\":null,\"missing\":null,\"budget_part\":null,\"error_code\":null,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
+      "form": "bool",
+      "expect": "connector_invalid"
+    },
+    {
+      "name": "result_with_waits",
+      "raw": "{\"waits\":2,\"waited_s\":37,\"type\":\"result\",\"task_id\":\"0123456789abcdef0123456789abcdef\",\"state\":\"done\",\"fields\":{\"a\":true},\"reason\":null,\"missing\":null,\"budget_part\":null,\"error_code\":null,\"model_calls\":5,\"tool_calls\":4,\"sub_agents\":0,\"input_tokens\":9000,\"output_tokens\":1400,\"cost_micro\":7700,\"currency\":\"NOK\"}",
       "form": "bool",
       "expect": "connector_invalid"
     },

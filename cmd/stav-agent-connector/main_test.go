@@ -210,6 +210,24 @@ func TestSeparateUserOnMacOS(t *testing.T) {
 	}
 }
 
+// A script without the token gets an error at once, not a question nobody answers.
+func TestEnrolAsksOnlyAtATerminal(t *testing.T) {
+	cfg := filepath.Join(t.TempDir(), "config.json")
+	os.WriteFile(cfg, []byte(fmt.Sprintf(`{"access":[],"harness_user":"%d","probe_result_file":"/nowhere/r.json"}`, os.Getuid()+1)), 0o644)
+	t.Setenv("STAV_AGENT_TOKEN", "")
+	null, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer null.Close()
+	defer func(was *os.File) { os.Stdin = was }(os.Stdin)
+	os.Stdin = null
+	var out, errb bytes.Buffer
+	if code := realMain([]string{"enrol", "--config", cfg}, &out, &errb); code != exitUsage || errb.String() != "put the enrolment token in STAV_AGENT_TOKEN\n" {
+		t.Fatalf("code %d: %s", code, errb.String())
+	}
+}
+
 func TestEnrolDoesNotSpendTheTokenBeforeTheChecksPass(t *testing.T) {
 	tmp := t.TempDir()
 	cfg := filepath.Join(tmp, "config.json")

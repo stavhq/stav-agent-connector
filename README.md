@@ -27,7 +27,7 @@ There is no release yet. Build it from this source.
 
 What works today:
 
-- `enrol`, `run`, `probe`, `pair`, `devices`, `runner` and `version`;
+- `enrol`, `run`, `probe`, `pair`, `devices`, `runner`, `ask` and `version`;
 - the connection to Stav: handshake, hello or stop, keep-alive, reconnect with jitter;
 - the setup checks before the agent goes online;
 - tasks, one at a time: the checks on the task, the harness's run and one repair run, the checks on
@@ -36,7 +36,8 @@ What works today:
   gateway takes the agent's key only with that signature and while the task runs;
 - the contract both sides share: the protocol, definition 1, the bit counts, the signature checks
   and their test vectors;
-- paired computers: a person watches the running task from their own computer, and only watches;
+- paired computers: a person watches the running task from their own computer, and answers the agent's
+  questions when the computer was paired for it;
 - the signed lists: the agent is online only while Stav's signed definition is valid (§ The signed
   lists).
 
@@ -72,14 +73,26 @@ harness's user must not be able to read the connector's files.
 
    Give the probe unit the same network limits as your harness, or the result says nothing.
 
-4. Enrol with the token Stav gave you. It works once, for one hour:
+4. Enrol with the token Stav gave you. It works once, for one hour. `enrol` asks for it; paste it and
+   press Enter. It is not shown:
 
    ```bash
-   printf 'Enrolment token: '; read -rs STAV_AGENT_TOKEN; export STAV_AGENT_TOKEN
-   sudo --preserve-env=STAV_AGENT_TOKEN -u stav-agent-connector stav-agent-connector enrol
-   unset STAV_AGENT_TOKEN
+   sudo -u stav-agent-connector stav-agent-connector enrol
+   ```
+
+   Then start the connector:
+
+   ```bash
    sudo systemctl enable --now stav-agent-connector
    ```
+
+   A script puts the token in the environment variable `STAV_AGENT_TOKEN` and lets sudo pass it on:
+
+   ```bash
+   sudo --preserve-env=STAV_AGENT_TOKEN -u stav-agent-connector stav-agent-connector enrol
+   ```
+
+   `enrol` then asks nothing. Unset the variable afterwards.
 
    Do § Set up the harness first, or take `harness_url` and `harness_token_file` out of the
    settings: the agent does not go online before the harness answers.
@@ -159,8 +172,8 @@ docker exec -it <name> /usr/bin/stav-agent-connector pair
 
 - **The person also needs the right at Stav.** The computer must be on this machine's list, and
   Stav must let the person in. Stav alone cannot add a computer.
-- **`--can-answer`** lets the computer also answer the agent's questions, when a later version can ask
-  them. Without it the computer only watches.
+- **`--can-answer`** lets the computer also answer the agent's questions (§ Let the agent ask). Without
+  it the computer only watches.
 - **`devices`** shows the paired computers: id, name, when, and if it may answer. The ids are this
   connector's own.
 - **`devices remove <id>`** removes one. If it is watching, that ends within seconds.
@@ -168,9 +181,41 @@ docker exec -it <name> /usr/bin/stav-agent-connector pair
 - If you start `run` with `--config` or `--state-dir`, give `pair` and `devices` the same.
 
 What the person sees is what the harness sent to the model and got back, not a tool's raw output. A
-view ends 8 hours after the passkey was used. `WATCH.md` § 8 says what this does not stop.
+view ends 8 hours after the passkey was used. `WATCH.md` § 9 says what this does not stop.
 
-**After an upgrade from a version without `pair`,** run the setup checks once (§ Install on Linux with systemd, step 3). The
+## Let the agent ask
+
+Pair at least one computer with `pair --can-answer`. The connector then tells the model how to ask, and
+the harness runs this, as its own user, with the settings of its model calls in the environment:
+
+```bash
+stav-agent-connector ask --reason needs_answer --choice prod --choice staging "Which database do you mean?"
+```
+
+It waits, and prints the answer. Put the program where the harness can run it. A harness that cannot run
+commands makes the HTTP call itself ([`HARNESS.md`](HARNESS.md) § Asking a person). A task can ask twice
+and wait 15 minutes in all. With no answer it ends. The question, the answer and who gave it go to the
+paired computers and into the task's report here. Stav's broker and the coding agent only get the kind of
+question and how long it waited. The harness writes the answer into its next model call, as it does with
+everything else it reads.
+
+**A "no" is an instruction to the model, not a lock.** The connector tells the model that a "no" wins over
+the task and the form. It cannot check that the model obeys. What must never happen without a person, the
+harness must not be able to do.
+
+## A new Stav key
+
+A person can rotate the agent's Stav key at Stav while the agent is online. You do nothing here: Stav
+refuses the old key, the connector reconnects and gets the new one, and its log says `key_renewed`. The
+paired computers, the spend cap and the amount already spent stay. A task that runs at that moment can
+fail, because its model calls are refused. The connector must be version 0.2.0 or later.
+
+Enrol again only when Stav gives you a new enrolment token. That makes a new credential and removes the
+paired computers.
+
+## After an upgrade
+
+From a version without `pair`: run the setup checks once (§ Install on Linux with systemd, step 3). The
 agent waits offline until then, because the older result does not cover the new key file.
 
 ## In a container
@@ -180,6 +225,15 @@ state volume and the directory with the probe result. Give `harness_user` as a n
 different one from 65532. The probe runs in the harness's container with the same binary. Mount
 the state volume there too, read-only, at the same path: the probe must be **refused** by the
 file permissions, and a file that is not there proves nothing.
+
+Enrol once, with the same mounts as the connector, before you start it. `enrol` asks for the token, so
+the container needs a terminal (`-it`):
+
+```bash
+docker run -it --rm <the same mounts> <image> enrol
+```
+
+A script passes the token in with `-e STAV_AGENT_TOKEN` and leaves out `-it`.
 
 **On macOS** the connector refuses to run as the harness's user.
 
@@ -246,7 +300,7 @@ All in `state_dir`, mode 0600. The harness's user cannot read them. None of them
 | File | Holds |
 |---|---|
 | `crossings.jsonl` | Every frame that crossed between Stav's broker and this machine after the handshake: the time, the direction, the size, the SHA-256 and the exact text. A line is written before its frame is sent. A new file each day, kept 90 days. Read this to check what went to the broker, and so to the coding agent. Model calls are not in it, and neither is what a paired computer sees |
-| `reports/<task id>.json` | What the harness was told and everything it wrote, for a person here. **It can hold your data.** Kept 90 days |
+| `reports/<task id>.json` | What the harness was told, everything it wrote, and what it asked a person with the answer, for a person here. **It can hold your data.** Kept 90 days |
 | `outbox.json` | The frames of the last task. They are sent again after a reconnect or a restart |
 | `signed.json` | The last good signed lists, and every version ever withdrawn. Do not delete it: the connector would forget a withdrawal |
 | `watch.key` | The connector's key for paired computers. Made when the first computer connects |
@@ -294,6 +348,7 @@ internal/watch              the second connection: pairing, the passkey check, l
 internal/watchwire          the pairing code, the encryption and the 5-byte head
 internal/passkey            the checks on a passkey's answer
 internal/feed               the running task's steps, in memory
+internal/ask                the questions to a person, and the task's clock
 internal/codeindex          the code index file
 internal/template           the checks on a task
 internal/answer             the checks on an answer's fields
@@ -314,11 +369,12 @@ testdata/vectors            bits.json, frames.json, request.json, trust.json and
 
 ## Tests
 
-Go 1.27. Three direct dependencies, all only in the connector:
+Go 1.27. Four direct dependencies, all only in the connector:
 [`coder/websocket`](https://github.com/coder/websocket) for the connections,
-[`jackc/pgx`](https://github.com/jackc/pgx) for the PostgreSQL role check and
-[`flynn/noise`](https://github.com/flynn/noise) for the encryption to a paired computer. The contract
-packages of `PROTOCOL.md` and the signing tool use the standard library only.
+[`jackc/pgx`](https://github.com/jackc/pgx) for the PostgreSQL role check,
+[`flynn/noise`](https://github.com/flynn/noise) for the encryption to a paired computer and
+[`golang.org/x/term`](https://pkg.go.dev/golang.org/x/term) to hide the enrolment token as it is typed.
+The contract packages of `PROTOCOL.md` and the signing tool use the standard library only.
 
 ```bash
 gofmt -l .                       # prints nothing
@@ -326,7 +382,7 @@ go vet ./...
 go test ./... -race -count=1
 ```
 
-`TestEndToEnd` runs one task through every part, with a shell script as the harness. It needs `curl`
+`TestEndToEnd` runs tasks through every part, with a shell script as the harness. It needs `curl`
 and is skipped without it.
 
 The vectors are generated, and every expected answer in the generator is worked out by hand

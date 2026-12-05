@@ -37,7 +37,7 @@ Within 20 s the client sends one of these:
 
 - `signature` is Ed25519 with the connector's own key (the one from enrolment) over
   `stav-agent-watch-v1`, one zero byte, then the 32 nonce bytes.
-- `ticket` comes from Stav's API, works once and for 60 s (§ 7). It is never in an address.
+- `ticket` comes from Stav's API, works once and for 60 s (§ 8). It is never in an address.
 
 The relay answers `{"type": "welcome"}`, or an `error` and then a close:
 
@@ -151,7 +151,7 @@ A close for a channel does not close the connection.
    `{"t": "paired", "can_answer": false}`, or `{"t": "refused", "code": "<code>"}`, and closes the
    channel.
 8. The CLI stores the connector's static key, its own, and the passkey's id. It then tells Stav
-   (§ 7). If that fails, the next `watch` tells it again.
+   (§ 8). If that fails, the next `watch` tells it again.
 
 The connector keeps at most 50 paired computers, and the pairing after that is refused with
 `too_many`.
@@ -284,7 +284,42 @@ for each 64 KiB. The connector has at most 1 MiB of unread steps for each viewer
 before they are encrypted, and sends one `gap` with the count when there is room. A slow viewer
 never slows a model call, and never slows another viewer.
 
-## 6. Limits
+## 6. Questions
+
+The harness can ask a person (`HARNESS.md` § Asking a person). A question is not a step: it is never
+left out for a slow viewer, and somebody who comes later gets it too.
+
+```json
+{"t": "ask", "id": "<32 hex>", "task": "<task id>", "reason": "needs_answer", "text": "…",
+ "choices": ["prod", "staging"], "ends_at": 1796372100}
+{"t": "answer", "id": "<32 hex>", "choice": 1}
+{"t": "answer", "id": "<32 hex>", "text": "the one in Oslo"}
+{"t": "ask_over", "id": "<32 hex>", "state": "answered", "you": true}
+{"t": "answer_refused", "id": "<32 hex>", "code": "not_allowed"}
+```
+
+- `ask` goes to every proven view: when the question opens. When one is open already, it comes after the
+  steps that were there, at most 5 s after `open`. `choices` is missing when the person
+  writes text. `ends_at` is when the wait ends without an answer. `reason` is one of the definition's `waiting_reasons`.
+- `open` has one more key, `question`: the id of the open question, missing when there is none. So a
+  viewer that resumes knows that the question it showed is over.
+- `answer` has `choice` (from 0) for a question with choices, else `text`: 1 to 4,000 characters, not only
+  spaces. The harness gets it without the white space around it. The first good answer wins.
+- "Characters" are Unicode code points. The largest question (`HARNESS.md`) fits in one inner frame, with
+  each character escaped too.
+- `ask_over` goes to every view the `ask` went to. `state` is `answered`, `no_answer` (the time was over) or
+  `ended` (the task or its run ended first). `you` is true for the view that answered.
+- `answer_refused`: `not_allowed` (this view may not answer, see `can_answer` in `open`), `over` (the
+  question is not open any more) or `bad_answer`. The view goes on.
+
+**Who may answer.** Two must say yes, and `can_answer` in `open` is both: the data side, when the computer
+was paired with `--can-answer`, and Stav, with the ticket. The connector checks its own list again for
+each answer.
+
+The question is written by the agent, which reads other people's text. A viewer shows it as such, never
+as words of its own.
+
+## 7. Limits
 
 | What | Limit | Where |
 |---|---|---|
@@ -307,20 +342,20 @@ the workspace or the paired computer was cut off.
 When a channel ends the relay writes one log line: agent, workspace, kind, seconds, frames and bytes
 each way, and one SHA-256 each way over the Noise messages in order.
 
-## 7. Stav's API for the CLI
+## 8. Stav's API for the CLI
 
 Only for a person signed in with the Stav CLI. All but `DELETE` answer 404 while the workspace has no
 Sovereign Data Agents. `DELETE` always works, so a lost computer can be removed.
 
 | | |
 |---|---|
-| `GET /api/agents/watchable` | `{"agents": [{"id", "team_id", "slug", "name", "online", "may_answer"}]}` |
+| `GET /api/agents/watchable` | `{"agents": [{"id", "team_id", "slug", "name", "online", "may_answer", "waiting"}]}`. `waiting` is the reason when a task of this person waits for a person and this person may answer, else null. It moves only at a task's release edges (`PROTOCOL.md`), up to 5 minutes late. Agents that wait come first |
 | `POST /api/agents/{id}/pairing-ticket` | `{"ticket", "expires_in", "team_id", "user_id"}` |
 | `POST /api/agents/{id}/devices` | `{"device_public_key": "<b64>", "name", "can_answer"}` → `{"id", "name", "can_answer", "paired_at"}`. The same key again by the same person gives the same row. A key that was removed is refused for good (`409 device_removed`) |
 | `POST /api/agents/{id}/watch-ticket` | `{"device_id"}` → `{"ticket", "expires_in", "team_id", "user_id"}` |
 | `DELETE /api/data-agents/{id}/devices/{device_id}` | removes one's own paired computer at Stav |
 
-## 8. What this does not stop
+## 9. What this does not stop
 
 A program that runs as the same user on the person's computer, such as a coding agent, may read the
 stored sign-in and the pairing's key. Alone they open nothing: the connector sends nothing before
