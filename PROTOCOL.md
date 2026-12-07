@@ -678,6 +678,63 @@ Both sides check in this order and stop at the first failure, so they give the s
 8. **Version** (definition). Not the expected version: `version_mismatch`. In the withdrawn set
    (the new list's and every remembered one): `withdrawn`.
 
+## The crossing logs
+
+Both sides log every frame that crosses, by the SHA-256 of its exact bytes. The handshake
+(`challenge`, `auth`, `welcome`) is never logged: it holds secrets.
+
+**The connector's log** is `crossings.jsonl` in its state directory, one JSON object per line, written
+before the frame is sent: `time` (UTC, RFC 3339, whole seconds), `direction`, `type`, `bytes`, `sha256`,
+`refusal` (a code or `null`) and `frame` (the exact text, or `null`). `direction` is `out` for a frame
+from the data side to the broker and `in` for a frame from the broker to the data side. On the first
+write of a new UTC day the file is renamed `crossings-YYYY-MM-DD.jsonl`; files older than 90 days are
+deleted.
+
+**The broker's log** has the same `direction`, `bytes` and `sha256` for the same frame. It also logs a
+frame it refuses, as hash, size, type and refusal code. A frame whose bytes reached the broker always
+has a row, also when the agent is stopped, disconnected or not enabled. The relay hashes a refused
+binary or oversize frame only up to 1 MiB; a longer one has a row without `sha256`.
+
+### The export
+
+A person in the workspace downloads the broker's log from the portal as CSV, one piece per UTC
+month, oldest first. A piece is never cut short. Its first line names the piece; the second is the
+header:
+
+```
+# stav crossing log 1; agent=<agent id>; from=<RFC 3339>; to=<RFC 3339>
+created_at,direction,frame_type,task_id,bytes,sha256,bits,refusal_code
+```
+
+`from` is included and `to` is not. `created_at` is UTC, RFC 3339, with microseconds. An empty
+`frame_type` is a frame the broker could not read; an empty `sha256` is a frame it did not hash.
+The words of a frame are not in the export.
+
+### Comparing them
+
+`stav-agent-connector crossings compare <piece.csv> [<piece.csv> …]` runs as the connector's own
+user. It reads every `crossings*.jsonl` in the state directory and leaves out a half-written last
+line. It refuses a piece for another agent than `agent.json` names, or a piece of another format.
+
+The logs are compared as two sets of `(direction, sha256)`. They are not compared row by row: one
+side can log a repeat the other does not (§ One task at a time). Only the time both logs cover
+counts: from the later of the oldest connector line and the earliest `from`, to the earlier of the
+newest connector line and the latest `to`. A frame within 5 minutes of either end is not counted,
+because the two clocks differ.
+
+| Found | Answer |
+|---|---|
+| A broker `out` row whose `sha256` is not in the connector's log | **difference**: the broker logged a frame the connector did not send |
+| A connector `out` line whose `sha256` is not in the broker's log | **difference**: a frame left the data side and the broker has no row for it |
+| A connector `in` line whose `sha256` is not in the broker's log, unless its `type` is `error` | **difference**: the connector got a frame the broker did not log |
+| A connector `in` line with `type` `error` | not counted: the relay's own last word before it closes |
+| A broker `in` row (`task` or `cancel`) whose `sha256` is not in the connector's log | not counted, but listed: sent while the agent was away |
+| A broker row without `sha256` | not counted, but listed: it cannot be matched |
+
+The answer is printed as a list, one line per frame: time, direction, type and hash. Exit code
+0: no difference. 5: a difference. 2: the pieces are wrong (another agent, another format, no
+time in common). 1: the logs could not be read.
+
 ## Test vectors
 
 Both sides run the same vectors; a CI check keeps the copies identical.

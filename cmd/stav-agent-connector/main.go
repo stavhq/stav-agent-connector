@@ -6,6 +6,7 @@
 //	stav-agent-connector run                    the service, as the connector's own OS user
 //	stav-agent-connector pair                   as the connector's own OS user: let a person's computer watch
 //	stav-agent-connector devices                as the connector's own OS user: the paired computers
+//	stav-agent-connector crossings compare F…   as the connector's own OS user: compare the crossing log with Stav's export
 //	stav-agent-connector runner … -- command    the runner in the box (HARNESS.md), as the harness's user
 //	stav-agent-connector ask … "question"       the harness, while a task runs: ask a person (HARNESS.md)
 //	stav-agent-connector version
@@ -56,7 +57,7 @@ import (
 )
 
 // version is set at release with -ldflags "-X main.version=N.N.N".
-var version = "0.2.0"
+var version = "0.3.0"
 
 // Exit codes. The systemd unit lists 3 and 4 in RestartPreventExitStatus.
 const (
@@ -65,6 +66,7 @@ const (
 	exitUsage    = 2
 	exitRefused  = 3 // Stav refused the credential for good
 	exitReplaced = 4 // another connector runs with the same credential
+	// exitDiffer (5, crossings.go): the two crossing logs differ.
 )
 
 const maxCodeIndexBytes = 64 << 20
@@ -99,6 +101,8 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return cmdPair(ctx, args[1:], stdout, stderr)
 	case "devices":
 		return cmdDevices(args[1:], stdout, stderr)
+	case "crossings":
+		return cmdCrossings(args[1:], stdout, stderr)
 	case "runner":
 		return cmdRunner(ctx, args[1:], stderr, log)
 	case "ask":
@@ -118,6 +122,7 @@ func usage(w io.Writer) {
   stav-agent-connector run   [--relay URL] [--config FILE] [--state-dir DIR]
   stav-agent-connector pair [--can-answer] [--config FILE] [--state-dir DIR]
   stav-agent-connector devices [remove ID] [--config FILE] [--state-dir DIR]
+  stav-agent-connector crossings compare PIECE.csv [PIECE.csv …] [--config FILE] [--state-dir DIR]
   stav-agent-connector runner --listen IP:PORT|unix:///PATH --token-file FILE --tools FILE -- COMMAND [ARG …]
   stav-agent-connector ask --reason needs_approval|needs_login|needs_access|needs_answer [--choice TEXT …] "QUESTION"
   stav-agent-connector version

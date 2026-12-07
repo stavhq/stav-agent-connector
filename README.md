@@ -27,7 +27,7 @@ There is no release yet. Build it from this source.
 
 What works today:
 
-- `enrol`, `run`, `probe`, `pair`, `devices`, `runner`, `ask` and `version`;
+- `enrol`, `run`, `probe`, `pair`, `devices`, `crossings compare`, `runner`, `ask` and `version`;
 - the connection to Stav: handshake, hello or stop, keep-alive, reconnect with jitter;
 - the setup checks before the agent goes online;
 - tasks, one at a time: the checks on the task, the harness's run and one repair run, the checks on
@@ -39,7 +39,9 @@ What works today:
 - paired computers: a person watches the running task from their own computer, and answers the agent's
   questions when the computer was paired for it;
 - the signed lists: the agent is online only while Stav's signed definition is valid (§ The signed
-  lists).
+  lists);
+- `crossings compare`: checks this machine's crossing log against Stav's own (§ Compare with Stav's
+  log). From version 0.3.0.
 
 ## Install on Linux with systemd
 
@@ -299,7 +301,7 @@ All in `state_dir`, mode 0600. The harness's user cannot read them. None of them
 
 | File | Holds |
 |---|---|
-| `crossings.jsonl` | Every frame that crossed between Stav's broker and this machine after the handshake: the time, the direction, the size, the SHA-256 and the exact text. A line is written before its frame is sent. A new file each day, kept 90 days. Read this to check what went to the broker, and so to the coding agent. Model calls are not in it, and neither is what a paired computer sees |
+| `crossings.jsonl` | Every frame that crossed between Stav's broker and this machine after the handshake: the time, the direction, the size, the SHA-256 and the exact text. A line is written before its frame is sent. A new file each day, kept 90 days. Read this to check what went to the broker, and so to the coding agent; `crossings compare` checks it against Stav's own log. Model calls are not in it, and neither is what a paired computer sees |
 | `reports/<task id>.json` | What the harness was told, everything it wrote, and what it asked a person with the answer, for a person here. **It can hold your data.** Kept 90 days |
 | `outbox.json` | The frames of the last task. They are sent again after a reconnect or a restart |
 | `signed.json` | The last good signed lists, and every version ever withdrawn. Do not delete it: the connector would forget a withdrawal |
@@ -312,6 +314,36 @@ The steps a paired computer sees are kept in memory only, and are gone when the 
 The connector's own log holds ids, codes and counts, never a task's words or a field's value.
 What your harness writes to its standard error goes to the runner unit's log as it is. It can hold your
 data, so keep that log as safe as the data.
+
+## Compare with Stav's log
+
+Stav's broker keeps its own log of the same frames, by the same SHA-256. A person in the workspace
+downloads it as CSV from the Messages tab in the Stav portal, one file per month. Then, as the
+connector's own user:
+
+```bash
+stav-agent-connector crossings compare piece-1.csv piece-2.csv
+```
+
+It reads every `crossings*.jsonl`, the older days too, and leaves out a line still being written. It
+only reads, so it runs while the service runs. It refuses a file for another agent, a file of another
+format, files that leave a month out (download that month too, or compare each run of months on its
+own), and files with no time in common with this machine's log.
+
+Only the time both logs cover counts, less 5 minutes at each end, because the two clocks differ. It
+lists each frame one side has and the other does not: time, direction, type and hash. A task Stav sent
+while the agent was away and a row Stav could not hash are listed but not counted. The relay's last
+word before it closes is not counted. The rules are in [`PROTOCOL.md`](PROTOCOL.md) § The crossing logs.
+
+The log's lines do not name the agent. Give each new agent its own state directory: lines an
+earlier agent left in the same directory would show as differences.
+
+| Code | Means |
+|---|---|
+| 0 | No difference |
+| 5 | A difference: read the list |
+| 2 | The files are wrong: another agent, another format, a month left out, no time in common |
+| 1 | A log could not be read |
 
 ## Exit codes of `run`
 
@@ -358,7 +390,7 @@ internal/runner             the runner in the box
 internal/meter              the model proxy and a task's budget
 internal/prompt             what the harness is told
 internal/task               one task from its frame to its result, and the outbox
-internal/crossinglog        crossings.jsonl
+internal/crossinglog        crossings.jsonl, and the compare with Stav's export
 internal/report             reports/
 cmd/stav-agent-connector    the connector
 cmd/stav-agent-sign         the signing tool
@@ -381,6 +413,9 @@ gofmt -l .                       # prints nothing
 go vet ./...
 go test ./... -race -count=1
 ```
+
+`internal/crossinglog` tests the compare with lines from the real log writer and pieces written as
+Stav exports them; `TestCrossingsCompare` runs the command on a state directory.
 
 `TestEndToEnd` runs tasks through every part, with a shell script as the harness. It needs `curl`
 and is skipped without it.
