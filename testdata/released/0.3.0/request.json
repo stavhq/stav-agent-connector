@@ -1,0 +1,306 @@
+{
+  "about": "Signed model calls (PROTOCOL.md § Model calls). Test keys; they protect nothing.",
+  "public_key": "0C1Xd2aBNuzFD1eAzcaQtBRRmhH9UlQD6ACL8fnwTUM=",
+  "cases": [
+    {
+      "name": "chat",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "ok"
+    },
+    {
+      "name": "messages",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "jHJPm2qV9wSe79zzdrhE4PXTpKBntuJOi71V9Leu+766nLlnIrZ7LOLJbUtViyu+nw7e9fE0K72b8HerhShaAQ==",
+      "path": "/v1/messages",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "ok"
+    },
+    {
+      "name": "responses",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "SD/CNzVoecKDLiskawbE6ST/ZneBjuMU52ro8Q2XUA0my3xRed+yewOFEKCLddwXyOlrBDbU+k4gPM05ftIYDA==",
+      "path": "/v1/responses",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "ok"
+    },
+    {
+      "name": "empty_body",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "9fVfeKkSjoegomzO0+rnkiC17G2chp5ZS5vFuAs8/vy3KGlsSPRDu8x9rWernXV+6Xkg2qrr7pzBVVQdihHwDA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "",
+      "now": 1796212800,
+      "expect": "ok"
+    },
+    {
+      "name": "300_seconds_old",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796213100,
+      "expect": "ok"
+    },
+    {
+      "name": "300_seconds_ahead",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212500,
+      "expect": "ok"
+    },
+    {
+      "name": "301_seconds_old",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796213101,
+      "expect": "clock"
+    },
+    {
+      "name": "301_seconds_ahead",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212499,
+      "expect": "clock"
+    },
+    {
+      "name": "timestamp_empty",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "",
+      "signature": "d8y47zWeU7FQCreCeg+ZEyXySVshAj/9I+er5+evgugqb3tM3ZcQOxkyMMHOxjuCtVtMmHsZiz0TV2Tt0vusDQ==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_leading_zero",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "01796212800",
+      "signature": "X7Y9yT7ObGVEAeE82I+5Uy5/FBE5SjFGgnDKSkh450bDV3o4os5WGVqUdlc6J2Hj2VPlswJO/72pukbkm6rvBw==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_plus",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "+1796212800",
+      "signature": "NEjQco0Xcu5zaXppAjjFgy/w20Gb9MAXDmpndXTk2QVHt5hOhVRs03G+WofqbDBVXplLW0ols7VsZ96Y++uEDw==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_space",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": " 1796212800",
+      "signature": "qbY8i0csuEnBUaB2GZRYTyK/dbpOeAG9uJ49HB68qE3Elj4jzwc3OHQp660ix/ruOwx/hNPhAqCjIIIQDCX2BQ==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_fraction",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800.0",
+      "signature": "fMYXY2ZpSoXoXmc9H5H3uDbK9z/8vPeyt+/20Dwa4mFuL2VyI1LCNDPOFDfurFYG5eZT+VAXPtsy/Pu10wqmBw==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_negative",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "-1",
+      "signature": "9RrdEBT74mLixOu/Z6thGuCxCpKxrVuit5wmWznSQMkqjtqHwlhf8kreea/ukgQCkiB7MWbl5XWK+nRyLvdaBA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_rfc3339",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "2026-12-02T12:00:00Z",
+      "signature": "mtdtQxlvpPTBmvcMANAXAKq2S5zBsNDLM/V/K9tofyRu6PFa0vxM4mYSga+vni3QPO4NbeBgxhQ3kEutI+K9Ag==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_13_digits",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800000",
+      "signature": "RDkb/0UHruTrEqmcJwvd0+LUeMpmL7VUhZOs9NsaxUEi/l4i7G4j/0JTWI+dtxu+TIOkIrPqnO44sLevt4ptAQ==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "timestamp_other_digits",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "١٧٩٦٢١٢٨٠٠",
+      "signature": "m5lh/fBMv86A9PawBZIeNyj0QmB8lJ5OlcEWuV91nrypvqZAERMmqlBwna986v9P+43uf9d8nS76hVlYjdMDDA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_timestamp"
+    },
+    {
+      "name": "other_run",
+      "run_id": "ffffffffffffffffffffffffffffffff",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "other_timestamp",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212801",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "other_path",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/messages",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "one_byte_more",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0g",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "same_json_other_bytes",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6ICJtIiwibWVzc2FnZXMiOlt7InJvbGUiOiJ1c2VyIiwiY29udGVudCI6ImEgPGI+ICYgw6Ygw6YifV19",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "other_key",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "PvO4U0dhS+ut6/Z9S4J7oqaioGhMIKpNO/EkUnCAx+JCLGaTmDxU2yFmdSTynXQ2RJIDpfdLPEJA3T2CT9zPCw==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "context_of_the_relay",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "Md153Ff5w6cAick/k3xo50SNKScocxvEygGcdw1dClahIcpsCHSwXOzIxboVJJhKHLLTRQeh6EwTtNV5PLIZBw==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "signature_empty",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "signature_not_base64",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "!Y30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "signature_no_padding",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "signature_not_canonical",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BB==",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "signature_63_bytes",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    },
+    {
+      "name": "signature_trailing_space",
+      "run_id": "0123456789abcdef0123456789abcdef",
+      "timestamp": "1796212800",
+      "signature": "iY30EXOG9k4o41Zq9JRwIycUewV4wN0yQDabz37i/DNlh+P6qNw3pAov+2x/OBfqnlbUWD+n3VigPyL3o3Z+BA== ",
+      "path": "/v1/chat/completions",
+      "body_b64": "eyJtb2RlbCI6Im0iLCJtZXNzYWdlcyI6W3sicm9sZSI6InVzZXIiLCJjb250ZW50IjoiYSA8Yj4gJiDDpiDDpiJ9XX0=",
+      "now": 1796212800,
+      "expect": "bad_signature"
+    }
+  ]
+}

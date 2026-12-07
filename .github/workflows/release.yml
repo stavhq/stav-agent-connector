@@ -1,0 +1,290 @@
+# Release the Agent Connector — runs in the PUBLIC repo stavhq/stav-agent-connector.
+#
+# This file is developed upstream, in Stav's source repository, and reaches
+# this public repo through a mirror. Do not edit it here: the next mirror
+# overwrites it.
+#
+# Started by hand only (workflow_dispatch), from main only. The version is the
+# one line `var version = "N.N.N"` in cmd/stav-agent-connector/main.go; nothing
+# else sets it. A version that already has a tag is refused: bump main.go
+# upstream first.
+#
+# What a run makes public (dry_run off):
+#   - the image ghcr.io/stavhq/stav-agent-connector:<version> (linux/amd64, linux/arm64)
+#   - the tag v<version> and a GitHub release with one .tar.gz per platform
+#     (linux/amd64, linux/arm64, darwin/arm64) and checksums.txt
+# With dry_run on (the default) it builds and checks all of it, publishes
+# nothing, and keeps the files as the run's artifact "release-files".
+#
+# Two jobs. "build" runs the tests and builds with read-only permissions.
+# "publish" has the write permissions; it runs no test and takes the files
+# "build" made. Everything that can fail runs before anything is published;
+# then the image is pushed, and last the tag and the release.
+
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Rehearse: build and check everything, publish nothing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/stavhq/stav-agent-connector
+  GOFLAGS: -mod=readonly
+  GOTOOLCHAIN: local
+
+jobs:
+  build:
+    name: Check and build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Read the version
+        id: version
+        run: |
+          set -euo pipefail
+          V="$(sed -n 's/^var version = "\(.*\)"$/\1/p' cmd/stav-agent-connector/main.go)"
+          if ! printf '%s\n' "$V" | grep -qxE '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
+            echo "::error::cmd/stav-agent-connector/main.go has no line var version = \"N.N.N\" (found '$V')"
+            exit 1
+          fi
+          # 0: the tag is there. 2: it is not. Anything else: we cannot tell.
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/v$V" > /dev/null || rc=$?
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::tag v$V already exists: bump the version in main.go upstream first"
+            exit 1
+          elif [ "$rc" -ne 2 ]; then
+            echo "::error::could not read the tags of origin (git ls-remote exit $rc)"
+            exit 1
+          fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          echo "Version $V"
+
+      - name: Format, vet and test (race detector on)
+        run: |
+          set -euo pipefail
+          test -z "$(gofmt -l .)" || { gofmt -l .; echo "::error::gofmt"; exit 1; }
+          go mod verify
+          go vet ./...
+          go test -race -count=1 ./...
+
+      - name: The real root key, and the signed files under it
+        run: go test -tags release -count=1 ./internal/trust
+
+      - name: Build the files
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          dist="$RUNNER_TEMP/dist"
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$dist" "$stage"
+          for target in linux/amd64 linux/arm64 darwin/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            name="stav-agent-connector_${V}_${os}_${arch}"
+            mkdir -p "$stage/$name"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
+              go build -trimpath -ldflags="-s -w" -o "$stage/$name/stav-agent-connector" ./cmd/stav-agent-connector
+            cp LICENSE README.md "$stage/$name/"
+            tar -C "$stage/$name" --owner=0 --group=0 --numeric-owner \
+              -czf "$dist/$name.tar.gz" stav-agent-connector LICENSE README.md
+          done
+          # The runner is linux/amd64: that file can run here. All three are
+          # built from the same main.go, with nothing that sets the version.
+          got="$("$stage/stav-agent-connector_${V}_linux_amd64/stav-agent-connector" version)"
+          if [ "$got" != "$V" ]; then
+            echo "::error::the linux/amd64 file says version '$got', main.go says '$V'"
+            exit 1
+          fi
+          cd "$dist"
+          sha256sum -- *.tar.gz > checksums.txt
+          cat checksums.txt
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build the image for both platforms (no push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: false
+
+      - name: Build the linux/amd64 image into the runner
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: stav-agent-connector:check
+
+      - name: The image says the same version
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(docker run --rm stav-agent-connector:check version)"
+          if [ "$got" != "$V" ]; then
+            echo "::error::the image says version '$got', main.go says '$V'"
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/dist
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Summary
+        env:
+          V: ${{ steps.version.outputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          {
+            echo "### Agent Connector $V"
+            echo
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "Dry run: nothing was published. The files are in the artifact \"release-files\"."
+            else
+              echo "Checked and built. The job \"Publish\" pushes the image, then makes the tag and the release."
+            fi
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/dist/checksums.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish
+    needs: build
+    if: github.ref == 'refs/heads/main' && inputs.dry_run == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write   # the tag and the release
+      packages: write   # the image on ghcr.io
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-files
+          path: ${{ runner.temp }}/dist
+
+      - name: Check the files and the tag again
+        env:
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/dist"
+          want="$(printf '%s\n' checksums.txt \
+            "stav-agent-connector_${V}_darwin_arm64.tar.gz" \
+            "stav-agent-connector_${V}_linux_amd64.tar.gz" \
+            "stav-agent-connector_${V}_linux_arm64.tar.gz")"
+          have="$(ls -1 | LC_ALL=C sort)"
+          if [ "$have" != "$want" ]; then
+            echo "::error::the artifact does not hold exactly the release files"
+            printf 'have:\n%s\nwant:\n%s\n' "$have" "$want"
+            exit 1
+          fi
+          sha256sum -c checksums.txt
+          cd "$GITHUB_WORKSPACE"
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/v$V" > /dev/null || rc=$?
+          if [ "$rc" -ne 2 ]; then
+            echo "::error::tag v$V exists now, or the tags could not be read (git ls-remote exit $rc)"
+            exit 1
+          fi
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ needs.build.outputs.version }}
+
+      - name: The pushed image says the same version
+        env:
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          got="$(docker run --rm --platform linux/amd64 "$IMAGE:$V" version)"
+          if [ "$got" != "$V" ]; then
+            echo "::error::the pushed image says version '$got', main.go says '$V'"
+            exit 1
+          fi
+
+      - name: Make the tag and the release
+        env:
+          V: ${{ needs.build.outputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          cat > "$notes" <<EOF
+          Agent Connector $V.
+
+          Check a download before you use it:
+
+          \`\`\`bash
+          sha256sum -c --ignore-missing checksums.txt
+          \`\`\`
+
+          The image is \`$IMAGE:$V\` (linux/amd64, linux/arm64).
+
+          **The macOS file is not signed by Apple.** Download it with \`curl\`, so macOS does not hold it back,
+          and use it for tries only: the Agent Connector belongs on Linux, next to your data.
+          EOF
+          cd "$RUNNER_TEMP/dist"
+          gh release create "v$V" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "v$V" \
+            --notes-file "$notes" \
+            "stav-agent-connector_${V}_linux_amd64.tar.gz" \
+            "stav-agent-connector_${V}_linux_arm64.tar.gz" \
+            "stav-agent-connector_${V}_darwin_arm64.tar.gz" \
+            checksums.txt
+          {
+            echo "### Released Agent Connector $V"
+            echo
+            echo "- the release: https://github.com/$GITHUB_REPOSITORY/releases/tag/v$V"
+            echo "- the image: \`$IMAGE:$V\`"
+          } >> "$GITHUB_STEP_SUMMARY"

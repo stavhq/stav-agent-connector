@@ -23,7 +23,24 @@ in [`HARNESS.md`](HARNESS.md). How a paired computer watches the agent is in [`W
 **The connector enrols, connects and runs tasks, and a person can watch them.** Without `harness_url` it only connects, and
 a task fails at once with `agent_unreachable`.
 
-There is no release yet. Build it from this source.
+Releases are at <https://github.com/stavhq/stav-agent-connector/releases>: one `.tar.gz` for Linux
+x86 (`linux_amd64`), Linux ARM (`linux_arm64`) and macOS ARM (`darwin_arm64`), and `checksums.txt`.
+Check a download before you use it:
+
+```bash
+V=0.3.0
+curl -fsSLO "https://github.com/stavhq/stav-agent-connector/releases/download/v$V/stav-agent-connector_${V}_linux_amd64.tar.gz"
+curl -fsSLO "https://github.com/stavhq/stav-agent-connector/releases/download/v$V/checksums.txt"
+sha256sum -c --ignore-missing checksums.txt    # must print: ... OK
+tar -xzf "stav-agent-connector_${V}_linux_amd64.tar.gz" stav-agent-connector
+./stav-agent-connector version                  # prints the version
+```
+
+The image is `ghcr.io/stavhq/stav-agent-connector:<version>`, for Linux x86 and ARM (§ In a container).
+Building from this source works too (§ Install on Linux with systemd).
+
+**The macOS file is not signed by Apple.** Download it with `curl`, as above: a browser marks the
+file, and macOS then refuses to open it. Use macOS for tries only.
 
 What works today:
 
@@ -48,10 +65,11 @@ What works today:
 The connector and the harness (your agent program) must run as **two different OS users**. The
 harness's user must not be able to read the connector's files.
 
-1. Build and install the program and the units:
+1. Install the program and the units. The program comes from a release (§ Status) or from this
+   source; the units are in this source either way:
 
    ```bash
-   CGO_ENABLED=0 go build -trimpath -o stav-agent-connector ./cmd/stav-agent-connector
+   CGO_ENABLED=0 go build -trimpath -o stav-agent-connector ./cmd/stav-agent-connector   # or the release's file
    sudo install -m 0755 stav-agent-connector /usr/bin/
    sudo install -m 0644 packaging/systemd/*.service packaging/systemd/*.timer /etc/systemd/system/
    sudo useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin stav-agent-connector
@@ -222,7 +240,17 @@ agent waits offline until then, because the older result does not cover the new 
 
 ## In a container
 
-Build the `Dockerfile`. It runs as uid 65532. Mount the settings file, the
+The image is `ghcr.io/stavhq/stav-agent-connector:<version>` (Linux x86 and ARM), or build the
+`Dockerfile` with BuildKit (`docker buildx build`, the default in current Docker). It has no shell and holds only the program, at `/usr/bin/stav-agent-connector`; copy it
+from there into the harness's image:
+
+```dockerfile
+FROM ghcr.io/stavhq/stav-agent-connector:0.3.0 AS connector
+FROM <your harness image>
+COPY --from=connector /usr/bin/stav-agent-connector /usr/bin/stav-agent-connector
+```
+
+It runs as uid 65532. Mount the settings file, the
 state volume and the directory with the probe result. Give `harness_user` as a number, and a
 different one from 65532. The probe runs in the harness's container with the same binary. Mount
 the state volume there too, read-only, at the same path: the probe must be **refused** by the
@@ -470,6 +498,21 @@ stav-agent-sign verify -root <root public key> -keylist keylist.env \
 Real keys are never in this repository. The root key is kept offline; only its public half is
 compiled into the connector. The test keys in the vectors and tests come from public seeds
 (`SHA-256("stav-agent-test-key/" + label)`) and protect nothing.
+
+## Releasing
+
+For maintainers. The version is the one line `var version = "N.N.N"` in
+`cmd/stav-agent-connector/main.go`; nothing sets it at build time (`version_test.go`). A release needs
+a version that has no tag yet.
+
+1. Run the source repository's mirror workflow, so this repository holds the commit to release.
+2. Here, run **Actions → Release** on `main` with `dry_run` on. It runs the checks, builds the three
+   files, `checksums.txt` and the image for both platforms, and publishes nothing. The files are in the
+   run's artifact `release-files`.
+3. Run it again with `dry_run` off. It pushes `ghcr.io/stavhq/stav-agent-connector:<version>`, then makes
+   the tag `v<version>` and the release with the files. Nothing is published if a check fails.
+
+After the first release, check that the image is public (the package's settings on GitHub).
 
 ## License
 

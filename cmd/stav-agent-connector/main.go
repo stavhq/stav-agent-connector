@@ -56,7 +56,8 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/trust"
 )
 
-// version is set at release with -ldflags "-X main.version=N.N.N".
+// version is the one place the version is set: the release reads it for the tag, and no build
+// overrides it (TestVersionHasOneSource).
 var version = "0.3.0"
 
 // Exit codes. The systemd unit lists 3 and 4 in RestartPreventExitStatus.
@@ -159,7 +160,7 @@ func load(fs *flag.FlagSet, args []string, stderr io.Writer, service bool) (*com
 		return nil, exitUsage
 	}
 	if !frames.VersionOK(version) {
-		fmt.Fprintln(stderr, "this build's version is not N.N.N; rebuild with -X main.version=…")
+		fmt.Fprintln(stderr, "this build's version is not N.N.N; rebuild without -X main.version")
 		return nil, exitError
 	}
 	def, err := definition.V1()

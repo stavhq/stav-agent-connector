@@ -50,6 +50,28 @@ connector. That is the coding agent's own text going to the data side, which is 
 - A definition version never changes once signed. Its id in a hello is the SHA-256 of its exact
   file bytes, in lowercase hex.
 
+### How long a release keeps working
+
+A released Agent Connector keeps working with every newer Stav for at least 6 months from its
+release date. Working means that Stav still takes, from that release:
+
+- protocol 3 (this file): the handshake, the frames both ways and their checks;
+- definition `1`;
+- the signed lists at `GET /v1/public/agent-definitions` (§ The bundle);
+- the gateway's check of the connector's signature on model calls (§ Model calls);
+- `WATCH.md` version 1.
+
+Two things can end it sooner, and the release notes say so when they do:
+
+- a withdrawal of the definition (§ Signing);
+- a security fix that cannot be made any other way.
+
+The 6 months count from the first public release. Builds before it were Stav's own tests.
+
+Each release freezes its test vectors in `testdata/released/<version>/`, with `released.json`
+giving the release date. Stav runs them on every change, and a folder stays until its release
+is more than 6 months old.
+
 ## Frames
 
 Every message is one JSON object in one WebSocket text frame, UTF-8. Exact key sets: a missing
