@@ -98,6 +98,7 @@ type rig struct {
 	conns   chan *relayConn
 	dials   atomic.Int32
 	closeAs atomic.Int32 // close right after the challenge with this code
+	rate    atomic.Int64 // bytes a second the relay reads from the connector; 0 is no limit
 	site    passkey.Site
 }
 
@@ -181,12 +182,19 @@ func (r *rig) serve(w http.ResponseWriter, q *http.Request) {
 	c := &relayConn{ws: ws, done: make(chan struct{}), channels: map[uint32]chan relayFrame{}}
 	defer close(c.done)
 	r.conns <- c
+	start, read := time.Now(), int64(0)
 	for {
 		c.hold.Lock()
 		c.hold.Unlock()
 		typ, raw, err := ws.Read(ctx)
 		if err != nil {
 			return
+		}
+		if rate := r.rate.Load(); rate > 0 { // read no faster than the rate
+			read += int64(len(raw))
+			if d := time.Duration(read*int64(time.Second)/rate) - time.Since(start); d > time.Millisecond {
+				time.Sleep(d)
+			}
 		}
 		kind, id, payload, ok := watchwire.Unpack(raw)
 		if typ != websocket.MessageBinary || !ok {

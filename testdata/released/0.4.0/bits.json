@@ -1,0 +1,1895 @@
+{
+  "definition": "1",
+  "form_bits": [
+    {
+      "name": "single_bool",
+      "form": {
+        "refill_seen": {
+          "type": "bool"
+        }
+      },
+      "code_index": null,
+      "bits": 1
+    },
+    {
+      "name": "bool_nullable",
+      "form": {
+        "a": {
+          "type": "bool",
+          "nullable": true
+        }
+      },
+      "code_index": null,
+      "bits": 2
+    },
+    {
+      "name": "nullable_false_is_not_nullable",
+      "form": {
+        "a": {
+          "type": "bool",
+          "nullable": false
+        }
+      },
+      "code_index": null,
+      "bits": 1
+    },
+    {
+      "name": "enum_16",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 4
+    },
+    {
+      "name": "enum_16_nullable_17",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ],
+          "nullable": true
+        }
+      },
+      "code_index": null,
+      "bits": 5
+    },
+    {
+      "name": "enum_2",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "no",
+            "yes"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 1
+    },
+    {
+      "name": "int_0_255",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": 255
+        }
+      },
+      "code_index": null,
+      "bits": 8
+    },
+    {
+      "name": "int_0_256",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": 256
+        }
+      },
+      "code_index": null,
+      "bits": 9
+    },
+    {
+      "name": "int_single_value",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 5,
+          "max": 5
+        }
+      },
+      "code_index": null,
+      "bits": 0
+    },
+    {
+      "name": "int_negative_range",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": -8,
+          "max": 7
+        }
+      },
+      "code_index": null,
+      "bits": 4
+    },
+    {
+      "name": "int_max_range_65535",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": 65535
+        }
+      },
+      "code_index": null,
+      "bits": 16
+    },
+    {
+      "name": "int_at_safe_limits",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 9007199254740991,
+          "max": 9007199254740991
+        },
+        "b": {
+          "type": "int",
+          "min": -9007199254740991,
+          "max": -9007199254740990
+        }
+      },
+      "code_index": null,
+      "bits": 1
+    },
+    {
+      "name": "product_exactly_16",
+      "form": {
+        "a": {
+          "type": "bool"
+        },
+        "b": {
+          "type": "bool"
+        },
+        "c": {
+          "type": "enum",
+          "values": [
+            "w",
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 4
+    },
+    {
+      "name": "product_9_is_2_to_3_plus_1",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "b": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 4
+    },
+    {
+      "name": "three_enum3_27_not_6",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "b": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "c": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 5
+    },
+    {
+      "name": "five_enum3_243_not_10",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "b": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "c": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "d": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "e": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 8
+    },
+    {
+      "name": "product_33_just_above_32",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "z"
+          ]
+        },
+        "b": {
+          "type": "int",
+          "min": 0,
+          "max": 10
+        }
+      },
+      "code_index": null,
+      "bits": 6
+    },
+    {
+      "name": "product_31_just_below_32",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 1,
+          "max": 31
+        }
+      },
+      "code_index": null,
+      "bits": 5
+    },
+    {
+      "name": "max_32_fields_enum16",
+      "form": {
+        "f00": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f01": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f02": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f03": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f04": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f05": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f06": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f07": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f08": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f09": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f10": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f11": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f12": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f13": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f14": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f15": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f16": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f17": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f18": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f19": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f20": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f21": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f22": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f23": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f24": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f25": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f26": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f27": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f28": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f29": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f30": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        },
+        "f31": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p"
+          ]
+        }
+      },
+      "code_index": null,
+      "bits": 128
+    },
+    {
+      "name": "code_file",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "file"
+        }
+      },
+      "code_index": {
+        "files": 3,
+        "symbols": 3,
+        "lines": 100
+      },
+      "bits": 2
+    },
+    {
+      "name": "code_symbol_nullable",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "symbol",
+          "nullable": true
+        }
+      },
+      "code_index": {
+        "files": 3,
+        "symbols": 3,
+        "lines": 100
+      },
+      "bits": 2
+    },
+    {
+      "name": "code_location",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "location"
+        }
+      },
+      "code_index": {
+        "files": 3,
+        "symbols": 3,
+        "lines": 100
+      },
+      "bits": 7
+    },
+    {
+      "name": "code_nullable_on_empty_index",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "file",
+          "nullable": true
+        }
+      },
+      "code_index": {
+        "files": 0,
+        "symbols": 0,
+        "lines": 0
+      },
+      "bits": 0
+    },
+    {
+      "name": "code_location_10m_lines",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "location"
+        }
+      },
+      "code_index": {
+        "files": 20000,
+        "symbols": 50000,
+        "lines": 10000000
+      },
+      "bits": 24
+    },
+    {
+      "name": "code_huge_product",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "location"
+        },
+        "b": {
+          "type": "code",
+          "kind": "location"
+        },
+        "c": {
+          "type": "code",
+          "kind": "location"
+        },
+        "d": {
+          "type": "code",
+          "kind": "location"
+        },
+        "e": {
+          "type": "code",
+          "kind": "symbol"
+        },
+        "f": {
+          "type": "code",
+          "kind": "file",
+          "nullable": true
+        }
+      },
+      "code_index": {
+        "files": 20000,
+        "symbols": 50000,
+        "lines": 10000000
+      },
+      "bits": 123
+    },
+    {
+      "name": "code_8_locations_10m_lines",
+      "form": {
+        "f00": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f01": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f02": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f03": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f04": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f05": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f06": {
+          "type": "code",
+          "kind": "location"
+        },
+        "f07": {
+          "type": "code",
+          "kind": "location"
+        }
+      },
+      "code_index": {
+        "files": 20000,
+        "symbols": 50000,
+        "lines": 10000000
+      },
+      "bits": 187
+    },
+    {
+      "name": "no_code_field_with_index",
+      "form": {
+        "a": {
+          "type": "bool"
+        }
+      },
+      "code_index": {
+        "files": 3,
+        "symbols": 3,
+        "lines": 100
+      },
+      "bits": 1
+    },
+    {
+      "name": "code_with_no_index",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "file"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "code_nullable_with_no_index",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "file",
+          "nullable": true
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "code_on_empty_index",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "file"
+        }
+      },
+      "code_index": {
+        "files": 0,
+        "symbols": 0,
+        "lines": 0
+      },
+      "error": "form_invalid"
+    },
+    {
+      "name": "code_bad_kind",
+      "form": {
+        "a": {
+          "type": "code",
+          "kind": "line"
+        }
+      },
+      "code_index": {
+        "files": 3,
+        "symbols": 3,
+        "lines": 100
+      },
+      "error": "form_invalid"
+    },
+    {
+      "name": "unknown_type",
+      "form": {
+        "a": {
+          "type": "text"
+        }
+      },
+      "code_index": null,
+      "error": "unknown_field_type"
+    },
+    {
+      "name": "unknown_type_with_extra_keys",
+      "form": {
+        "a": {
+          "type": "string",
+          "max_chars": 10
+        }
+      },
+      "code_index": null,
+      "error": "unknown_field_type"
+    },
+    {
+      "name": "unknown_type_beats_other_breaks",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 5,
+          "max": 1
+        },
+        "b": {
+          "type": "text"
+        }
+      },
+      "code_index": null,
+      "error": "unknown_field_type"
+    },
+    {
+      "name": "type_not_a_string",
+      "form": {
+        "a": {
+          "type": 1
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "type_missing",
+      "form": {
+        "a": {
+          "nullable": true
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "field_not_an_object",
+      "form": {
+        "a": "bool"
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "zero_fields",
+      "form": {},
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "33_fields",
+      "form": {
+        "f00": {
+          "type": "bool"
+        },
+        "f01": {
+          "type": "bool"
+        },
+        "f02": {
+          "type": "bool"
+        },
+        "f03": {
+          "type": "bool"
+        },
+        "f04": {
+          "type": "bool"
+        },
+        "f05": {
+          "type": "bool"
+        },
+        "f06": {
+          "type": "bool"
+        },
+        "f07": {
+          "type": "bool"
+        },
+        "f08": {
+          "type": "bool"
+        },
+        "f09": {
+          "type": "bool"
+        },
+        "f10": {
+          "type": "bool"
+        },
+        "f11": {
+          "type": "bool"
+        },
+        "f12": {
+          "type": "bool"
+        },
+        "f13": {
+          "type": "bool"
+        },
+        "f14": {
+          "type": "bool"
+        },
+        "f15": {
+          "type": "bool"
+        },
+        "f16": {
+          "type": "bool"
+        },
+        "f17": {
+          "type": "bool"
+        },
+        "f18": {
+          "type": "bool"
+        },
+        "f19": {
+          "type": "bool"
+        },
+        "f20": {
+          "type": "bool"
+        },
+        "f21": {
+          "type": "bool"
+        },
+        "f22": {
+          "type": "bool"
+        },
+        "f23": {
+          "type": "bool"
+        },
+        "f24": {
+          "type": "bool"
+        },
+        "f25": {
+          "type": "bool"
+        },
+        "f26": {
+          "type": "bool"
+        },
+        "f27": {
+          "type": "bool"
+        },
+        "f28": {
+          "type": "bool"
+        },
+        "f29": {
+          "type": "bool"
+        },
+        "f30": {
+          "type": "bool"
+        },
+        "f31": {
+          "type": "bool"
+        },
+        "f32": {
+          "type": "bool"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "33_fields_one_unknown_type",
+      "form": {
+        "f00": {
+          "type": "bool"
+        },
+        "f01": {
+          "type": "bool"
+        },
+        "f02": {
+          "type": "bool"
+        },
+        "f03": {
+          "type": "bool"
+        },
+        "f04": {
+          "type": "bool"
+        },
+        "f05": {
+          "type": "bool"
+        },
+        "f06": {
+          "type": "bool"
+        },
+        "f07": {
+          "type": "bool"
+        },
+        "f08": {
+          "type": "bool"
+        },
+        "f09": {
+          "type": "bool"
+        },
+        "f10": {
+          "type": "bool"
+        },
+        "f11": {
+          "type": "bool"
+        },
+        "f12": {
+          "type": "bool"
+        },
+        "f13": {
+          "type": "bool"
+        },
+        "f14": {
+          "type": "bool"
+        },
+        "f15": {
+          "type": "bool"
+        },
+        "f16": {
+          "type": "bool"
+        },
+        "f17": {
+          "type": "bool"
+        },
+        "f18": {
+          "type": "bool"
+        },
+        "f19": {
+          "type": "bool"
+        },
+        "f20": {
+          "type": "bool"
+        },
+        "f21": {
+          "type": "bool"
+        },
+        "f22": {
+          "type": "bool"
+        },
+        "f23": {
+          "type": "bool"
+        },
+        "f24": {
+          "type": "bool"
+        },
+        "f25": {
+          "type": "bool"
+        },
+        "f26": {
+          "type": "bool"
+        },
+        "f27": {
+          "type": "bool"
+        },
+        "f28": {
+          "type": "bool"
+        },
+        "f29": {
+          "type": "bool"
+        },
+        "f30": {
+          "type": "bool"
+        },
+        "f31": {
+          "type": "bool"
+        },
+        "f32": {
+          "type": "text"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "bad_name_upper",
+      "form": {
+        "Refill": {
+          "type": "bool"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "bad_name_digit_first",
+      "form": {
+        "1a": {
+          "type": "bool"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "bad_name_33_chars",
+      "form": {
+        "abcdefghijklmnopqrstuvwxyz0123456": {
+          "type": "bool"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "bad_name_with_unknown_type",
+      "form": {
+        "Bad": {
+          "type": "text"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "form_not_an_object",
+      "form": [
+        {
+          "type": "bool"
+        }
+      ],
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "extra_key",
+      "form": {
+        "a": {
+          "type": "bool",
+          "label": "x"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "bool_with_min",
+      "form": {
+        "a": {
+          "type": "bool",
+          "min": 0
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_missing_max",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "nullable_not_bool",
+      "form": {
+        "a": {
+          "type": "bool",
+          "nullable": "yes"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "nullable_null",
+      "form": {
+        "a": {
+          "type": "bool",
+          "nullable": null
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_range_65536",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": 65536
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_min_over_max",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 5,
+          "max": 1
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_over_safe_limit",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 9007199254740991,
+          "max": 9007199254740992
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_under_safe_limit",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": -9007199254740992,
+          "max": -9007199254740991
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_written_as_fraction",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": 1.0
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_written_with_exponent",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": 1e2
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_as_string",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": "10"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "int_as_bool",
+      "form": {
+        "a": {
+          "type": "int",
+          "min": 0,
+          "max": true
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "enum_duplicate_values",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            "y",
+            "x"
+          ]
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "enum_one_value",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x"
+          ]
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "enum_17_values",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "a",
+            "b",
+            "c",
+            "d",
+            "e",
+            "f",
+            "g",
+            "h",
+            "i",
+            "j",
+            "k",
+            "l",
+            "m",
+            "n",
+            "o",
+            "p",
+            "q"
+          ]
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "enum_bad_value",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            "Y"
+          ]
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "enum_value_not_string",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": [
+            "x",
+            1
+          ]
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    },
+    {
+      "name": "enum_values_not_list",
+      "form": {
+        "a": {
+          "type": "enum",
+          "values": "x,y"
+        }
+      },
+      "code_index": null,
+      "error": "form_invalid"
+    }
+  ],
+  "outcome_allowance": [
+    {
+      "name": "max_minutes_0",
+      "max_minutes": 0,
+      "parts": {
+        "n_end": "56",
+        "n_counters": "9216",
+        "n_time": "7",
+        "n_queue": "8",
+        "n_waits": "12657"
+      },
+      "bits": 39
+    },
+    {
+      "name": "max_minutes_1",
+      "max_minutes": 1,
+      "parts": {
+        "n_end": "56",
+        "n_counters": "9216",
+        "n_time": "7",
+        "n_queue": "8",
+        "n_waits": "12657"
+      },
+      "bits": 39
+    },
+    {
+      "name": "max_minutes_4",
+      "max_minutes": 4,
+      "parts": {
+        "n_end": "56",
+        "n_counters": "9216",
+        "n_time": "7",
+        "n_queue": "8",
+        "n_waits": "12657"
+      },
+      "bits": 39
+    },
+    {
+      "name": "max_minutes_10",
+      "max_minutes": 10,
+      "parts": {
+        "n_end": "56",
+        "n_counters": "9216",
+        "n_time": "9",
+        "n_queue": "10",
+        "n_waits": "32581"
+      },
+      "bits": 41
+    },
+    {
+      "name": "max_minutes_60",
+      "max_minutes": 60,
+      "parts": {
+        "n_end": "56",
+        "n_counters": "9216",
+        "n_time": "19",
+        "n_queue": "20",
+        "n_waits": "578361"
+      },
+      "bits": 47
+    }
+  ],
+  "hello_change_bits": [
+    {
+      "name": "one_definition_offered",
+      "offered_definitions": 1,
+      "bits": 36
+    },
+    {
+      "name": "two_definitions_offered",
+      "offered_definitions": 2,
+      "bits": 37
+    }
+  ]
+}

@@ -7,6 +7,14 @@
 #     --token-file /etc/stav-runner/token --tools /etc/stav-runner/tools.json -- /usr/bin/my-agent --headless
 # The harness runs inside this unit: give it here the network and file limits it must have, and give
 # the probe unit the same ones. It can write only to /tmp until you add ReadWritePaths=.
+#
+# To show the harness's screen to a person who watches, start it under run-harness and point
+# --screen at the connector's socket, for example:
+#   ExecStart=/usr/bin/stav-agent-connector runner ... -- \
+#     /usr/bin/stav-agent-connector run-harness --screen unix:///run/stav-agent-screen/screen.sock -- /usr/bin/my-agent
+# It needs no ReadWritePaths= for that: connecting to a socket works on a read-only path. The
+# directory comes from stav-agent-screen.conf (tmpfiles.d), and the settings need screen_socket and
+# harness_asks_through_connector.
 [Unit]
 Description=Stav Agent Connector harness runner (as %i)
 After=network-online.target

@@ -40,7 +40,11 @@ func (c *common) watch(ctx context.Context, dir *state.Dir, f *feed.Feed, desk *
 		log.Warn("watch_off", "error", err.Error())
 		return
 	}
-	watch.Run(ctx, watch.Options{URL: url, Version: version, Dir: dir, Site: c.cfg.Portal, Feed: f, Desk: desk, Log: log})
+	o := watch.Options{URL: url, Version: version, Dir: dir, Site: c.cfg.Portal, Feed: f, Desk: desk, Log: log}
+	if c.screen != nil {
+		o.Screen = c.screen.Source()
+	}
+	watch.Run(ctx, o)
 }
 
 // mayBeAsked reports whether a paired computer may answer the harness's questions. Nobody may when the

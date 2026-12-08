@@ -1,5 +1,5 @@
 {
   "version": "0.3.0",
-  "released": null,
+  "released": "2026-12-07",
   "note": "The test vectors of Agent Connector 0.3.0, frozen. Never edit the vector files. Stav runs them on every change and keeps them passing for at least 6 months from the release date (PROTOCOL.md § Versions). \"released\" is the date of the first public release (YYYY-MM-DD); null means not released yet. The PR after the first public release sets it, once; nothing else here ever changes."
 }

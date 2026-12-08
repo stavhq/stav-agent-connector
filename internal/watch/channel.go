@@ -36,6 +36,9 @@ type channel struct {
 
 	session *watchwire.Session // set before the first sealed item
 	device  *state.Device      // under c.mu: the computer, from the moment it may see steps
+
+	showing bool       // the view is open: the screen frames are heard. Only run uses it.
+	sv      screenview // the screen of this view
 }
 
 // push hands over a message from the viewer. It never waits.
@@ -194,6 +197,10 @@ func (ch *channel) hear(deadline time.Time) (inner, string) {
 		switch f.text("t") {
 		case "passkey", "resume", "read", "answer":
 			return f, ""
+		case "screen_on", "screen_off", "screen_read":
+			if ch.showing { // before the view is open they are skipped, like a frame of a later version
+				return f, ""
+			}
 		}
 	}
 }
@@ -305,9 +312,12 @@ func (ch *channel) show(d state.Device, endsAt time.Time, after int64) (end stri
 	// Before open, so no question comes between the id in it and the first one the view is told of.
 	q, question := h.Desk.Attach(d.UserID, d.Name)
 	defer q.Close()
-	ch.say(openedFrame{T: "open", Resume: base64.RawURLEncoding.EncodeToString(g.secret), EndsAt: endsAt.Unix(),
+	// The writer marks the screen open when it sealed this frame: no screen frame goes before it.
+	ch.send(item{kind: watchwire.HeadData, ch: ch, opens: true, data: encode(openedFrame{T: "open",
+		Resume: base64.RawURLEncoding.EncodeToString(g.secret), EndsAt: endsAt.Unix(),
 		// Both must say yes: the data side when it paired the computer, and Stav with each ticket.
-		CanAnswer: d.CanAnswer && ch.open.MayAnswer, Question: question})
+		CanAnswer: d.CanAnswer && ch.open.MayAnswer, Question: question})})
+	ch.showing = true
 
 	r := h.Feed.Attach(after)
 	defer r.Close()
@@ -348,6 +358,22 @@ func (ch *channel) show(d state.Device, endsAt time.Time, after int64) (end stri
 					id = ""
 				}
 				ch.tell(refusedFrame{T: "answer_refused", ID: id, Code: code})
+			}
+		case "screen_on":
+			ch.sv.turnOn()
+			ch.c.wakeScreen()
+		case "screen_off":
+			ch.sv.turnOff()
+		case "screen_read":
+			n, ok := f.count("n")
+			if !ok {
+				return "protocol"
+			}
+			switch ok, more := ch.sv.ack(n); {
+			case !ok: // more than was sent
+				return "protocol"
+			case more:
+				ch.c.wakeScreen()
 			}
 		default:
 			return "protocol"

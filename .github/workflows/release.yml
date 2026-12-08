@@ -111,9 +111,9 @@ jobs:
             mkdir -p "$stage/$name"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
               go build -trimpath -ldflags="-s -w" -o "$stage/$name/stav-agent-connector" ./cmd/stav-agent-connector
-            cp LICENSE README.md "$stage/$name/"
+            cp LICENSE NOTICE THIRD_PARTY_LICENSES README.md "$stage/$name/"
             tar -C "$stage/$name" --owner=0 --group=0 --numeric-owner \
-              -czf "$dist/$name.tar.gz" stav-agent-connector LICENSE README.md
+              -czf "$dist/$name.tar.gz" stav-agent-connector LICENSE NOTICE THIRD_PARTY_LICENSES README.md
           done
           # The runner is linux/amd64: that file can run here. All three are
           # built from the same main.go, with nothing that sets the version.

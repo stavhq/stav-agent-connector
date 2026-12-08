@@ -33,6 +33,9 @@ func (c *Config) harnessSettings(f File) error {
 		if f.HarnessTokenFile != "" || f.ModelProxyListen != "" || f.ModelProxyURL != "" {
 			return errors.New("harness_token_file, model_proxy_listen and model_proxy_url need harness_url")
 		}
+		if f.ScreenSocket != "" {
+			return errors.New("screen_socket needs harness_url: there is no screen without tasks")
+		}
 		return nil
 	}
 	isUnix, err := checkHarnessURL(f.HarnessURL)
@@ -62,7 +65,40 @@ func (c *Config) harnessSettings(f File) error {
 		}
 		c.ModelProxyURL = u.Scheme + "://" + u.Host
 	}
+	return c.screenSettings(f)
+}
+
+// DeclarationMissing is the code of the error when a screen is set up without the harness's
+// promise to ask through the connector (HARNESS.md).
+const DeclarationMissing = "harness_declaration_missing"
+
+// screenSettings checks screen_socket. A screen is shown to a person, so the harness must never ask
+// for an approval, a sign-in, an answer or a missing access on it: it asks through the connector's
+// ask channel, and the operator says so with harness_asks_through_connector.
+func (c *Config) screenSettings(f File) error {
+	if f.ScreenSocket == "" {
+		return nil
+	}
+	p, ok := strings.CutPrefix(f.ScreenSocket, "unix://")
+	if !ok || !filepath.IsAbs(p) || strings.ContainsRune(p, 0) || filepath.Clean(p) == filepath.Dir(filepath.Clean(p)) {
+		return errors.New("screen_socket must be unix:///absolute/path")
+	}
+	p = filepath.Clean(p)
+	if inside(c.StateDir, p) {
+		return errors.New("screen_socket must be outside state_dir: the harness's user connects to it")
+	}
+	if !f.HarnessAsksThroughConnector {
+		return errors.New(DeclarationMissing + `: screen_socket is set, so add "harness_asks_through_connector": true ` +
+			"once your harness sends every approval, sign-in, question and missing-access prompt through the connector's ask channel, never on its own screen")
+	}
+	c.ScreenSocket = p
 	return nil
+}
+
+// inside reports whether p is dir or a path under it.
+func inside(dir, p string) bool {
+	rel, err := filepath.Rel(dir, p)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func checkHarnessURL(raw string) (isUnix bool, err error) {

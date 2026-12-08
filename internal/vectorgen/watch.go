@@ -107,6 +107,7 @@ type watchFile struct {
 	Fingerprints []watchPrint   `json:"fingerprints"`
 	Passkeys     []watchPasskey `json:"passkeys"`
 	Questions    watchQuestions `json:"questions"`
+	Screens      screenFile     `json:"screens"`
 }
 
 type capture struct {
@@ -370,6 +371,9 @@ func Watch() ([]byte, error) {
 		return nil, err
 	}
 	out.Questions = questions()
+	if out.Screens, err = screens(); err != nil {
+		return nil, err
+	}
 	raw, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
 		return nil, err

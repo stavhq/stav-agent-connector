@@ -97,6 +97,10 @@ type File struct {
 	GatewayURL       string `json:"gateway_url,omitempty"`
 	ModelProxyListen string `json:"model_proxy_listen,omitempty"`
 	ModelProxyURL    string `json:"model_proxy_url,omitempty"`
+
+	// The harness's terminal screen, for a person who watches (WATCH.md, the launcher socket).
+	ScreenSocket                string `json:"screen_socket,omitempty"`
+	HarnessAsksThroughConnector bool   `json:"harness_asks_through_connector,omitempty"`
 }
 
 // Config is a checked settings file.
@@ -116,6 +120,8 @@ type Config struct {
 	GatewayURL       string
 	ModelProxyListen string
 	ModelProxyURL    string
+	// ScreenSocket is the absolute path of the launcher socket; empty when there is no screen.
+	ScreenSocket string
 
 	// Access is the operator's declared access codes that are on the definition's list and not
 	// forbidden: sorted, no repeats. It is what a hello carries.
@@ -398,6 +404,9 @@ func StateDirFrom(flagValue string, c *Config) (string, error) {
 	d = filepath.Clean(d)
 	if rel, err := filepath.Rel(d, c.ProbeResultFile); err == nil && !strings.HasPrefix(rel, "..") {
 		return "", errors.New("probe_result_file must be outside the state directory")
+	}
+	if c.ScreenSocket != "" && inside(d, c.ScreenSocket) {
+		return "", errors.New("screen_socket must be outside the state directory")
 	}
 	return d, nil
 }

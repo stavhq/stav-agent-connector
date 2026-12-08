@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"sort"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,6 +30,7 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/feed"
 	"github.com/stavhq/stav-agent-connector/internal/frames"
 	"github.com/stavhq/stav-agent-connector/internal/passkey"
+	"github.com/stavhq/stav-agent-connector/internal/screen"
 	"github.com/stavhq/stav-agent-connector/internal/state"
 	"github.com/stavhq/stav-agent-connector/internal/trust"
 	"github.com/stavhq/stav-agent-connector/internal/watchwire"
@@ -65,6 +67,10 @@ type Options struct {
 	Desk    *ask.Desk // the harness's questions
 	Log     *slog.Logger
 
+	// Screen is the harness's terminal screen; nil when there is none, and then a viewer's
+	// screen_on gets screen_none.
+	Screen *screen.Source
+
 	// Timings; zero takes WATCH.md's values.
 	HandshakeTimeout time.Duration // with the relay, and of each channel: 20 s
 	PasskeyTimeout   time.Duration // 2 min
@@ -79,6 +85,8 @@ type Options struct {
 	Now     func() time.Time
 	Backoff *backoff.Backoff
 	Sleep   func(ctx context.Context, d time.Duration) error
+
+	screenLimits screenLimits // zero takes defaultScreenLimits
 }
 
 func (o *Options) defaults() {
@@ -106,6 +114,9 @@ func (o *Options) defaults() {
 	}
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
+	}
+	if o.screenLimits == (screenLimits{}) {
+		o.screenLimits = defaultScreenLimits
 	}
 }
 
@@ -288,11 +299,12 @@ type connectorFrame struct {
 
 // item is one frame on its way to the relay.
 type item struct {
-	kind byte
-	id   uint32
-	data []byte
-	ch   *channel // seal the data for this channel
-	live bool     // of a view: not to be sent after the view is over
+	kind  byte
+	id    uint32
+	data  []byte
+	ch    *channel // seal the data for this channel
+	live  bool     // of a view: not to be sent after the view is over
+	opens bool     // the view's `open`: the screen may follow it
 }
 
 type conn struct {
@@ -305,6 +317,12 @@ type conn struct {
 	out      chan item
 	pairing  atomic.Int32 // channels that used a code up and wait for the passkey
 	wg       sync.WaitGroup
+
+	// Only the writer uses these two.
+	rate bucket // the screen bytes of all channels
+	last uint32 // the channel that got the last screen frame: the next one in turn goes first
+
+	wake chan struct{} // the screen has work: a change, a screen_on or an acknowledgement
 
 	mu       sync.Mutex
 	channels map[uint32]*channel
@@ -347,7 +365,8 @@ func (h *hub) session(ctx context.Context) (out outcome) {
 	out.upAt = time.Now()
 	h.Log.Info("watch_connected")
 
-	c := &conn{h: h, ws: ws, agent: agent, out: make(chan item, maxChannels), channels: map[uint32]*channel{}}
+	c := &conn{h: h, ws: ws, agent: agent, out: make(chan item, maxChannels), channels: map[uint32]*channel{},
+		wake: make(chan struct{}, 1)}
 	c.ctx, c.cancel = context.WithCancel(ctx)
 	c.touch()
 	defer c.wg.Wait() // the channels' breaks are noted before the next connection
@@ -442,6 +461,9 @@ func (c *conn) serve(out *outcome) {
 	c.wg.Go(func() { readDone <- c.read(code) })
 	c.wg.Go(c.write)
 	c.wg.Go(c.ping)
+	if h.Screen != nil {
+		c.wg.Go(c.watchScreen)
+	}
 
 	look := time.NewTicker(h.Reread)
 	defer look.Stop()
@@ -550,37 +572,167 @@ func (c *conn) removeGone(devices []state.Device) {
 	}
 }
 
-// write is the one writer, and the one place that encrypts. A live frame for a view that is over is left
-// out here, before it is encrypted: a message that was encrypted and not sent would break the channel.
+// write is the one writer, and the one place that encrypts. It serves c.out first: control, the
+// handshake, steps and questions. Only when nothing waits there does it take a screen frame, which it
+// builds and seals at that moment. It never sleeps for a screen limit: it waits on a timer, a wake or
+// c.out.
 func (c *conn) write() {
 	for {
-		select {
+		select { // c.out first, without waiting
 		case <-c.ctx.Done():
 			return
 		case it := <-c.out:
-			data := it.data
-			if it.ch != nil {
-				if it.live && it.ch.cut.Load() {
-					continue
-				}
-				var err error
-				if data, err = it.ch.session.Seal(data); err != nil {
-					c.h.Log.Error("watch_frame_not_sent", "channel", it.id, "error", err.Error())
-					it.ch.end("internal")
-					continue
-				}
-			}
-			ctx, cancel := context.WithTimeout(c.ctx, writeWait)
-			err := c.ws.Write(ctx, websocket.MessageBinary, watchwire.Pack(it.kind, it.id, data))
-			cancel()
-			if err != nil {
-				select { // the reader may still find the relay's close code
-				case <-c.ctx.Done():
-				case <-time.After(time.Second):
-					c.ws.CloseNow()
-				}
+			if !c.writeItem(it) {
 				return
 			}
+			continue
+		default:
+		}
+		id, sealed, wait := c.nextScreen(time.Now())
+		if sealed != nil {
+			if !c.emit(watchwire.HeadData, id, sealed) {
+				return
+			}
+			continue
+		}
+		var timer *time.Timer
+		var due <-chan time.Time
+		if wait > 0 {
+			timer = time.NewTimer(wait)
+			due = timer.C
+		}
+		ok := true
+		select {
+		case <-c.ctx.Done():
+			ok = false
+		case it := <-c.out:
+			ok = c.writeItem(it)
+		case <-c.wake:
+		case <-due:
+		}
+		if timer != nil {
+			timer.Stop()
+		}
+		if !ok {
+			return
+		}
+	}
+}
+
+// writeItem seals and writes one item. A live frame for a view that is over is left out here, before
+// it is encrypted: a message that was encrypted and not sent would break the channel. It is false when
+// the connection is over.
+func (c *conn) writeItem(it item) bool {
+	data := it.data
+	if it.ch != nil {
+		if it.live && it.ch.cut.Load() {
+			return true
+		}
+		var err error
+		if data, err = it.ch.session.Seal(data); err != nil {
+			c.h.Log.Error("watch_frame_not_sent", "channel", it.id, "error", err.Error())
+			it.ch.end("internal")
+			return true
+		}
+		if it.opens {
+			it.ch.sv.opened()
+		}
+	}
+	return c.emit(it.kind, it.id, data)
+}
+
+// emit writes one frame. It is false when the connection is over.
+func (c *conn) emit(kind byte, id uint32, data []byte) bool {
+	ctx, cancel := context.WithTimeout(c.ctx, writeWait)
+	err := c.ws.Write(ctx, websocket.MessageBinary, watchwire.Pack(kind, id, data))
+	cancel()
+	if err != nil {
+		select { // the reader may still find the relay's close code
+		case <-c.ctx.Done():
+		case <-time.After(time.Second):
+			c.ws.CloseNow()
+		}
+		return false
+	}
+	return true
+}
+
+// nextScreen seals the next screen frame, of the next channel in turn that may have one. With none,
+// wait is how long until one may, or 0 when only a wake can help.
+func (c *conn) nextScreen(now time.Time) (id uint32, sealed []byte, wait time.Duration) {
+	var latest *screen.Snapshot
+	if c.h.Screen != nil {
+		latest = c.h.Screen.Latest()
+	}
+	lim := c.h.screenLimits
+	connWait := c.rate.wait(now, lim.connRate)
+	for _, ch := range c.inTurn() {
+		sv := &ch.sv
+		sv.mu.Lock()
+		ok, w := sv.ready(now, latest, lim)
+		if ch.cut.Load() {
+			ok, w = false, 0
+		}
+		if ok && connWait > 0 {
+			ok, w = false, connWait
+		}
+		if !ok {
+			sv.mu.Unlock()
+			if w > 0 && (wait == 0 || w < wait) {
+				wait = w
+			}
+			continue
+		}
+		// Taken and sealed under the lock: a screen_off cannot come between, and a frame that is
+		// sealed is always written.
+		plain := sv.take(now, latest, lim)
+		sealed, err := ch.session.Seal(plain)
+		if err != nil {
+			sv.dead = true
+			sv.mu.Unlock()
+			c.h.Log.Error("watch_frame_not_sent", "channel", ch.id, "error", err.Error())
+			ch.end("internal")
+			continue
+		}
+		sv.mu.Unlock()
+		c.rate.take(len(plain), now, lim.connRate)
+		c.last = ch.id
+		return ch.id, sealed, 0
+	}
+	return 0, nil, wait
+}
+
+// inTurn lists the channels, the one after the last that got a screen frame first.
+func (c *conn) inTurn() []*channel {
+	c.mu.Lock()
+	list := make([]*channel, 0, len(c.channels))
+	for _, ch := range c.channels {
+		list = append(list, ch)
+	}
+	c.mu.Unlock()
+	sort.Slice(list, func(i, j int) bool { return list[i].id < list[j].id })
+	i := sort.Search(len(list), func(i int) bool { return list[i].id > c.last })
+	return slices.Concat(list[i:], list[:i])
+}
+
+// wakeScreen tells the writer the screen may have work. It never waits.
+func (c *conn) wakeScreen() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+// watchScreen wakes the writer at each change of the screen. It takes the next change before it
+// wakes the writer, so no change is missed.
+func (c *conn) watchScreen() {
+	for {
+		changed := c.h.Screen.Changed()
+		c.wakeScreen()
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-changed:
 		}
 	}
 }

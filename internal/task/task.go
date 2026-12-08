@@ -65,6 +65,9 @@ type Options struct {
 	Feed *feed.Feed
 	// Desk keeps the task's clock and its questions to a person.
 	Desk *ask.Desk
+	// OnRun is told the run id just before a run starts, and its end is called once when the run
+	// is over (the screen of a harness under run-harness belongs to that run). Nil: nothing.
+	OnRun func(runID string) (end func())
 
 	Timings Timings
 }
@@ -449,6 +452,12 @@ func (w *work) once(ctx context.Context, text string) (string, *outcome) {
 	// The runner's last limit has room for the waits, also when nobody may answer yet: a computer can be
 	// paired during the run.
 	left := min(max(int64(w.clock.Left()/time.Second)+1, 1)+o.Def.Waits.MaxTotalSeconds, maxMinutes*60)
+
+	if o.OnRun != nil {
+		if endRun := o.OnRun(w.j.id); endRun != nil {
+			defer endRun()
+		}
+	}
 
 	// Not ctx: the run is ended by a cancel first, so the runner can say how it went.
 	rctx, drop := context.WithCancel(context.Background())

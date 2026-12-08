@@ -284,6 +284,75 @@ for each 64 KiB. The connector has at most 1 MiB of unread steps for each viewer
 before they are encrypted, and sends one `gap` with the count when there is room. A slow viewer
 never slows a model call, and never slows another viewer.
 
+### The screen
+
+When the harness runs under `run-harness` (`HARNESS.md` § A harness with a screen), the viewer can
+also see its terminal screen, cell by cell. It can only look: nothing a viewer sends reaches the
+harness. The screen holds real data, so it goes only to a proven view, and only when the viewer asks.
+From connector version 0.4.0; an older connector skips `screen_on`, as it skips every unknown frame (§ 2).
+
+The viewer sends these only after `open`. Before `open` the connector skips them, as it skips a kind it
+does not know; they never close the channel.
+
+```json
+{"t": "screen_on"}
+{"t": "screen_off"}
+{"t": "screen_read", "n": 48213}
+```
+
+- `screen_on`: the connector sends a snapshot of the screen, then updates as it changes. When no
+  launcher is connected (no task runs, or the harness is not under `run-harness`) it sends
+  `screen_none` instead, and a snapshot later when one connects.
+- `screen_off`: nothing more of the screen is sent. A batch that was half sent is dropped before it is
+  encrypted.
+- `screen_read`: `n` is the number of bytes of every `screen` and `screen_none` frame this viewer got on
+  this channel since `open`, counted as the inner JSON before encryption. The viewer sends it after it
+  has drawn a frame, at least once for each 32 KiB. An `n` above what was sent closes the channel with
+  `protocol`. An `n` below an earlier one is skipped.
+
+The connector sends:
+
+```json
+{"t": "screen", "snap": true, "cols": 120, "rows": 40, "runs": [ … ]}
+{"t": "screen", "runs": [ … ]}
+{"t": "screen", "runs": [ … ], "cur": {"x": 4, "y": 12, "v": true}}
+{"t": "screen_none"}
+```
+
+- A **batch** is one or more `screen` frames. The last one has `cur`; the viewer draws then, never
+  before. A batch is a snapshot or an update.
+- A **snapshot** starts with `snap`, `cols` and `rows`: start from blank cells of that size, then
+  write the runs. The connector sends one at `screen_on`, when a new launcher connects, and when the
+  size changes.
+- An **update** has only the cells that changed since the last batch this viewer got. A batch may
+  have no runs: then only the cursor moved.
+- The frames of one batch come one after the other among the `screen` frames, but steps, questions and
+  other frames may come between them.
+- `screen_none`: no launcher is connected. Clear the screen. A later snapshot replaces it.
+- `cur`: `x` and `y` from 0, inside the grid; `v` is false when the cursor is hidden.
+
+A **run** is cells of one row, side by side, with one style and one width:
+
+```json
+{"y": 3, "x": 10, "w": 1, "fg": 196, "bg": 0, "b": true, "u": true, "r": true, "t": ["o", "k"]}
+```
+
+- `y` is the row and `x` the column of the first cell, from 0. `w` is the width of each cell: 1, or 2
+  for a wide cell, which also covers the column to its right.
+- `fg` and `bg` are colours 0 to 255 (the 256-colour palette); missing is the terminal's own colour.
+  `b`, `u` and `r` are bold, underline and reverse; missing is false.
+- `t` has the text of each cell: 1 to 64 cells. Each passed the cell character rule of § 7a.
+- Writing over one half of a wide cell turns its other half into a blank cell.
+- A blank cell is a space of width 1 with no colour, bold, underline or reverse.
+
+The frames are JSON without HTML escapes: `<`, `>` and `&` go as they are. Each is at most 55,904
+bytes (`MaxInner` less 4,096), so it always fits one inner frame. A viewer still checks each run
+against the grid, and draws the text only as text in a cell: a viewer never sends it to its own
+terminal as it came.
+
+The connector keeps the latest screen in memory only. It is in no log, no report, no crossing log and
+no file, and it never goes to the Agent Broker.
+
 ## 6. Questions
 
 The harness can ask a person (`HARNESS.md` § Asking a person). A question is not a step: it is never
@@ -331,6 +400,20 @@ as words of its own.
 | Pairing tickets | 5 an hour per person | Stav's API |
 | Watch tickets | 60 an hour per person | Stav's API |
 | Paired computers | 10 per person and agent | Stav's API |
+| Unread screen bytes per viewer | 256 KiB not yet counted by `screen_read`; over it the connector sends nothing more until it is | connector |
+| Screen bytes per viewer | 32 KiB a second, and one snapshot a second | connector |
+| Screen bytes per connection | 256 KiB a second for all its viewers together | connector |
+
+**The screen within the limits.** At a screen limit the connector sends nothing more of the screen
+and loses nothing that matters: when there is room again it sends one update against what that viewer
+last got, so the changes in between come as one. It sends a snapshot instead when the launcher or the
+size changed. A batch it started is finished from the screen it started from, never started again,
+so a slow viewer still gets whole batches. The window is never passed: a screen frame goes only when
+all of it fits in the 256 KiB. The rates are kept frame by frame: one frame may go over a rate,
+then nothing more goes until it is back under, and a rate may save up one second of bytes. So over
+T seconds a viewer can get 32 KiB × (T + 1) plus one frame. A viewer must not close for that. Steps, questions and every other
+frame go before any screen frame, so the screen never holds them up. With the 1 MiB of unread steps, a viewer never has
+more than about 1.3 MiB waiting at the relay, under its 2 MiB.
 
 The connector holds the `/watch` connection open only while a computer is paired or a code is valid.
 Nothing the harness can change opens or closes it.
@@ -341,6 +424,87 @@ the workspace or the paired computer was cut off.
 
 When a channel ends the relay writes one log line: agent, workspace, kind, seconds, frames and bytes
 each way, and one SHA-256 each way over the Noise messages in order.
+
+## 7a. The launcher socket
+
+`run-harness` (`HARNESS.md`) shows the harness's terminal to the connector over a Unix socket on the
+same machine: `screen_socket` in the connector's settings, `--screen` for `run-harness`, the same
+path in both. Only `run-harness` writes on it. **The connector writes nothing on the socket, ever**,
+so a program on the socket cannot learn whether a person watches.
+
+**The folder.** The socket's folder must exist, belong to the connector's user, and not be writable by
+its group or by others. Every folder above it belongs to root or to that user and is writable only by
+them, or has the sticky bit. Else the connector does not start, and says what to change.
+`run-harness` checks the same before it connects, and checks that the process listening runs as the
+folder's owner or as root.
+
+- With the setgid bit on the folder (systemd: `/run/stav-agent-screen`, mode 2750, the connector's user,
+  the harness's group), the socket is mode 0660.
+- Without it (a Docker volume), the socket is mode 0666. The peer check below is then the gate.
+- When the connector starts, it removes an old socket at the path. Anything else there is an error.
+
+**Who may connect.** At once, before it reads a byte, the connector asks the system who connected
+(`SO_PEERCRED` on Linux, `LOCAL_PEERCRED` on macOS). Only `harness_user` may. It takes a connection
+only while a run is active.
+
+**Frames.** Each frame is a 4-byte big-endian length, then that many bytes of JSON. The length is 1
+to 49,148 (48 KiB less the 4 bytes). First, within 5 s:
+
+```json
+{"t": "hello", "p": 1, "run": "<STAV_RUN_ID>"}
+```
+
+- `p` is the socket's protocol, a whole number, not the version of the binary. The connector takes the ones it knows
+  (1) and refuses a newer one. So an older launcher works with a newer connector.
+- `run` must be the run the connector is running now.
+
+Then batches, as in § 5 "The screen":
+
+```json
+{"t": "snap", "cols": 120, "rows": 40, "runs": [ … ], "cur": {"x": 0, "y": 0, "v": true}}
+{"t": "upd", "runs": [ … ], "cur": {"x": 4, "y": 12, "v": true}}
+```
+
+- A `snap` starts from blank cells of its size: 20 to 200 columns, 5 to 60 rows. Another size than before
+  is a new grid. An `upd` before the first `snap` closes the connection.
+- A batch may span frames: a `snap` or `upd` without `cur` is continued by `upd` frames, and the
+  batch ends at the frame that has `cur`. The connector shows the screen only then, never a batch
+  half applied.
+- `cur` must have `x` and `y`, whole numbers, and `v`, true or false. `x` and `y` are moved onto the
+  grid.
+- Runs are as in § 5: `y` and `x` on the grid, `w` 1 or 2, and the run must end on the row. `t` has 1 to
+  64 strings. `fg` and `bg`, when there, are whole numbers 0 to 255: not a fraction, an exponent,
+  null or text. `b`, `u` and `r`, when there, are true or false. A run or `cur` has no other keys.
+- A key the connector does not know at the top of a frame is skipped. A `t` it does not know closes
+  the connection. So does an object with more than 64 keys, a key twice in one object, or nesting
+  deeper than 8.
+
+**The cell character rule.** The connector checks every cell again, whatever the launcher did:
+
+- A cell with any of these code points becomes spaces of its width, with its style: C0 (U+0000 to
+  U+001F), DEL and C1 (U+007F to U+009F), U+061C, U+200E, U+200F, U+2028, U+2029, U+202A to U+202E
+  and U+2066 to U+2069. So does a cell that is not valid UTF-8. ZWJ (U+200D) is allowed, so emoji
+  sequences stay.
+- A cell must be one grapheme cluster, at most 32 bytes and 8 code points. Else it becomes U+FFFD,
+  with its width.
+- An empty cell is a space.
+- A wide cell in the last column would end past the grid: it becomes one space of width 1 with its
+  style.
+
+`screens` in `testdata/vectors/watch.json` has cases for each rule.
+
+**Anything else closes the connection.** The task goes on, and the launcher connects again.
+
+**Pace.** The connector reads at most 20 frames and 512 KiB in any second. Over that it waits before it
+reads on; it never closes for it. `run-harness` keeps the same limits on its side. While a batch is
+still being written it merges the next changes into one later update, so a slow connector gets fewer,
+larger batches; a batch it took and could not write is followed by a snapshot.
+
+**One connection per run.** A new connection that passes the checks replaces the one before. When the
+run ends the connector closes the connection and forgets the screen. While no launcher is
+connected, a viewer gets `screen_none`.
+
+Log lines about the socket carry codes and counts only, never screen text.
 
 ## 8. Stav's API for the CLI
 

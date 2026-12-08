@@ -13,6 +13,9 @@ ExecStart=/usr/bin/stav-agent-connector run
 StateDirectory=stav-agent-connector
 StateDirectoryMode=0700
 UMask=0077
+# The launcher socket's directory, made by stav-agent-screen.conf (tmpfiles.d). The connector
+# makes the socket there and sets its mode itself. The "-" lets the connector start without it.
+ReadWritePaths=-/run/stav-agent-screen
 
 Restart=always
 RestartSec=5

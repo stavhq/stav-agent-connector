@@ -8,6 +8,7 @@
 //	stav-agent-connector devices                as the connector's own OS user: the paired computers
 //	stav-agent-connector crossings compare F…   as the connector's own OS user: compare the crossing log with Stav's export
 //	stav-agent-connector runner … -- command    the runner in the box (HARNESS.md), as the harness's user
+//	stav-agent-connector run-harness … -- cmd   inside the runner: the harness on a terminal, view only
 //	stav-agent-connector ask … "question"       the harness, while a task runs: ask a person (HARNESS.md)
 //	stav-agent-connector version
 //
@@ -50,6 +51,7 @@ import (
 	"github.com/stavhq/stav-agent-connector/internal/meter"
 	"github.com/stavhq/stav-agent-connector/internal/probe"
 	"github.com/stavhq/stav-agent-connector/internal/runner"
+	"github.com/stavhq/stav-agent-connector/internal/screen"
 	"github.com/stavhq/stav-agent-connector/internal/signed"
 	"github.com/stavhq/stav-agent-connector/internal/state"
 	"github.com/stavhq/stav-agent-connector/internal/task"
@@ -58,7 +60,7 @@ import (
 
 // version is the one place the version is set: the release reads it for the tag, and no build
 // overrides it (TestVersionHasOneSource).
-var version = "0.3.0"
+var version = "0.4.0"
 
 // Exit codes. The systemd unit lists 3 and 4 in RestartPreventExitStatus.
 const (
@@ -108,6 +110,8 @@ func realMain(args []string, stdout, stderr io.Writer) int {
 		return cmdRunner(ctx, args[1:], stderr, log)
 	case "ask":
 		return cmdAsk(ctx, args[1:], stdout, stderr)
+	case "run-harness":
+		return cmdRunHarness(ctx, args[1:], stdout, stderr, log)
 	case "help", "-h", "--help":
 		usage(stdout)
 		return exitOK
@@ -125,6 +129,7 @@ func usage(w io.Writer) {
   stav-agent-connector devices [remove ID] [--config FILE] [--state-dir DIR]
   stav-agent-connector crossings compare PIECE.csv [PIECE.csv …] [--config FILE] [--state-dir DIR]
   stav-agent-connector runner --listen IP:PORT|unix:///PATH --token-file FILE --tools FILE -- COMMAND [ARG …]
+  stav-agent-connector run-harness [--screen unix:///PATH] [--size COLSxROWS] -- COMMAND [ARG …]
   stav-agent-connector ask --reason needs_approval|needs_login|needs_access|needs_answer [--choice TEXT …] "QUESTION"
   stav-agent-connector version
 `)
@@ -137,7 +142,8 @@ type common struct {
 	relay      string
 	stateDir   string
 	harnessUID int
-	runner     *harness.Client // nil: no harness_url, so no tasks
+	runner     *harness.Client  // nil: no harness_url, so no tasks
+	screen     *screen.Listener // nil: no screen_socket, so no screen for a person who watches
 	signed     *signed.Keeper
 	// index is the code index of the last hello that was sent.
 	index   atomic.Pointer[codeindex.Index]
@@ -448,6 +454,13 @@ func cmdRun(ctx context.Context, args []string, stderr io.Writer, log *slog.Logg
 		fmt.Fprintln(stderr, err)
 		return exitError
 	}
+	if c.cfg.ScreenSocket != "" {
+		// Before the agent goes online: a socket that cannot be made is a setup error to fix now.
+		if c.screen, err = screen.Listen(screen.Options{Path: c.cfg.ScreenSocket, HarnessUID: uint32(c.harnessUID), Log: log}); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitError
+		}
+	}
 	err = c.serve(ctx, dir, c.decide(log), log)
 	var re *link.RefusedError
 	switch {
@@ -473,8 +486,22 @@ func (c *common) serve(ctx context.Context, dir *state.Dir, decide link.Decider,
 	proxy.SetFeed(steps)
 	desk := ask.New(ask.Options{MayAnswer: func() bool { return mayBeAsked(dir) }, Log: log,
 		MaxWaits: int64(c.def.Waits.MaxPerTask), MaxWait: time.Duration(c.def.Waits.MaxTotalSeconds) * time.Second})
+	var onRun func(string) func()
+	if c.screen != nil {
+		onRun = c.screen.Run
+		sctx, sstop := context.WithCancel(context.Background())
+		served := make(chan struct{})
+		defer func() { sstop(); <-served }() // closes the launcher's connection and removes the socket
+		go func() {
+			defer close(served)
+			// The screen is for people who watch: without it the agent still works.
+			if err := c.screen.Serve(sctx); err != nil {
+				log.Warn("screen_socket_failed", "code", "accept")
+			}
+		}()
+	}
 	tasks, err := task.New(task.Options{Def: c.def, Dir: dir, Crossings: crossings, Log: log, Runner: c.runner, Proxy: proxy,
-		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Feed: steps, Desk: desk, Timings: c.timings})
+		ProxyURL: c.cfg.ModelProxyURL, Access: c.access, Index: c.index.Load, Feed: steps, Desk: desk, OnRun: onRun, Timings: c.timings})
 	if err != nil {
 		return err
 	}

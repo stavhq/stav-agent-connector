@@ -130,6 +130,13 @@ The last JSON object in `output` that has the key `outcome` is the answer:
 The prompt the connector makes tells the harness all this, so a harness that passes the prompt to a
 model needs nothing more.
 
+**Under `run-harness`** (§ The runner in the box), the harness's output is its screen, so the answer
+goes in a file instead. The harness reads the prompt from the file named in `STAV_PROMPT_FILE` and
+writes its answer, the same JSON as above, to the file named in `STAV_ANSWER_FILE`. When the harness
+ends, `run-harness` prints that file, and only that file, as the output. The answer file must be a
+plain file of at most 1 MiB; a link, a pipe or a larger file gives no answer. Both files are deleted
+after the run.
+
 ## Model calls
 
 `base_url` is the connector's **model proxy**. The harness sends `api_key` as
@@ -162,7 +169,9 @@ Its other refusals: 401 `unauthorized`, 503 `no_run`, 404 `not_found`, 413 `too_
 ## Asking a person
 
 A harness can ask the people who watch the agent (`WATCH.md` § 6). It is the only way: a prompt on the
-harness's own screen reaches nobody.
+harness's own screen reaches nobody. Under `run-harness` people may see that screen, but a prompt
+seen there is never answered there. Any program running as the harness's user can draw on it, so it
+proves nothing. Approvals, sign-ins and answers are given only through this call.
 
 ```
 stav-agent-connector ask --reason needs_approval "Reading table payouts takes a lock for about 10 s. May I?"
@@ -231,3 +240,59 @@ its standard input, and takes its standard output as `output`. The command gets
 `STAV_COUNTS_FILE`: a file it may write `{"tool_calls": 4, "sub_agents": 0}` to as it works. Every
 process the command starts is ended with the run. Its standard error goes to the runner's own log,
 unchanged, so that log can hold your data. `--listen` also takes `unix:///path`.
+
+### A harness with a screen: `run-harness`
+
+A harness with its own terminal screen (a TUI) can run under `run-harness` (from version 0.4.0),
+inside the runner:
+
+```
+stav-agent-connector runner --listen 127.0.0.1:8600 --token-file /etc/stav-runner/token \
+  --tools /etc/stav-runner/tools.json -- \
+  stav-agent-connector run-harness -- my-agent
+```
+
+- It runs the command on a terminal of a fixed size, 120 columns by 40 rows unless
+  `--size COLSxROWS` says otherwise (20x5 to 200x60). The size never changes during the run.
+- The prompt and the answer go through files (§ The answer). Standard output is the answer file,
+  nothing else. The harness's own standard output and standard error go to its screen, not to the
+  runner's log.
+- The screen stays in memory. `--screen unix:///path` names a local socket to send the screen to,
+  for the people who watch (`WATCH.md` § 7a). It must be the same path as the connector's
+  `screen_socket` setting. Without it nobody sees the screen. With it or without it, and whether the
+  socket is read or not, the harness runs the same.
+  `run-harness` never reads from the socket. It sends nothing unless the socket's directory is
+  writable by its owner only, every directory above it belongs to root or that owner and nobody
+  else can change it, and the process listening runs as that owner or as root. It sends at most 20
+  frames and 512 KiB in any second; a large screen takes longer, never less.
+- It is view only. Nothing that reaches `run-harness` is ever typed into the terminal. It answers
+  the harness's terminal queries itself (device attributes, cursor position, mode reports), the same
+  watched or not, and gives no answer to clipboard, window, colour (OSC 10, 11 and 12), DCS and ENQ
+  queries, nor reports the terminal's size (mode 2048).
+- The command gets the same environment as under the runner, with `COLUMNS` and `LINES` removed
+  (the size is the terminal's, fixed), plus `STAV_PROMPT_FILE`, `STAV_ANSWER_FILE`,
+  `TERM=xterm-256color` and, when the locale in force is not UTF-8, `LC_ALL=C.UTF-8` in place of any
+  other `LC_ALL`. `run-harness` reads no settings and no keys of the connector.
+- The prompt can be at most 8 MiB. Under the runner, the two files are in the runner's own
+  directory for the run, which the runner removes when the run ends, also after it had to kill
+  `run-harness`.
+- When the run is cancelled, it stops the command and every process in its group: first politely,
+  then by force after 3 s. Its exit code is the command's (128 + the signal when a signal ended it).
+  Exit code 1 with no answer and a log line `run_harness_not_started` means the command never
+  started: the prompt was too large or unreadable, or there was no private directory.
+- On macOS the command runs in a session of its own, which the runner cannot reach: only
+  `run-harness` ends it. If `run-harness` itself is killed, the command and its group live on.
+- Nothing the screen shows goes to a log or a file. Its own log line holds counts and codes only.
+- Linux and macOS only.
+
+**The promise.** A screen is shown to people, and anything that runs as the harness's user can draw on
+it. So the connector takes `screen_socket` only together with this line in its settings:
+
+```json
+"harness_asks_through_connector": true
+```
+
+With it the operator promises that the harness asks every approval, sign-in, question and missing
+access through `stav-agent-connector ask` (§ Asking a person), and never waits for one on its own
+screen. Without it `run` and `probe` refuse the settings with `harness_declaration_missing`. The
+connector cannot check the promise: a prompt on the screen is still never answered there.

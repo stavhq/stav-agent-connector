@@ -2,15 +2,18 @@ package vectorgen
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"math/big"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stavhq/stav-agent-connector/internal/bits"
 	"github.com/stavhq/stav-agent-connector/internal/definition"
+	"github.com/stavhq/stav-agent-connector/internal/screen"
 )
 
 var vectorsDir = filepath.Join("..", "..", "testdata", "vectors")
@@ -218,6 +221,50 @@ func TestFramesVectors(t *testing.T) {
 		"broker/ok", "broker/refused"} {
 		if seen[want] == 0 {
 			t.Errorf("no vector for %s", want)
+		}
+	}
+}
+
+// TestScreenVectors reads the committed screen vectors back as a consumer would: every parse case
+// through the connector's parser, and every batch's frames drawn on top of the screen before.
+func TestScreenVectors(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(vectorsDir, "watch.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Screens screenFile `json:"screens"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Screens.Parse) < 40 || len(f.Screens.Batches) != 5 {
+		t.Fatalf("%d parse cases, %d batches", len(f.Screens.Parse), len(f.Screens.Batches))
+	}
+	for _, c := range f.Screens.Parse {
+		var in [][]byte
+		for _, b := range c.Frames {
+			if b.BodyBase64 != "" {
+				d, err := base64.StdEncoding.DecodeString(b.BodyBase64)
+				if err != nil {
+					t.Fatal(c.Name, err)
+				}
+				in = append(in, d)
+			} else {
+				in = append(in, []byte(b.Body))
+			}
+		}
+		last, code := screen.Replay(in)
+		if code != c.Closes || !sameJSON(grid(last), c.Screen) {
+			t.Errorf("%s: %q %s", c.Name, code, mustJSON(grid(last)))
+		}
+	}
+	for _, b := range f.Screens.Batches {
+		for _, inner := range b.Inner {
+			// No HTML escapes (SetEscapeHTML(false)): `<` and `&` go as they are.
+			if len(inner) > b.Max || strings.Contains(inner, `\u003c`) || strings.Contains(inner, `\u0026`) {
+				t.Errorf("%s: %s", b.Name, inner)
+			}
 		}
 	}
 }

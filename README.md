@@ -28,7 +28,7 @@ x86 (`linux_amd64`), Linux ARM (`linux_arm64`) and macOS ARM (`darwin_arm64`), a
 Check a download before you use it:
 
 ```bash
-V=0.3.0
+V=0.4.0
 curl -fsSLO "https://github.com/stavhq/stav-agent-connector/releases/download/v$V/stav-agent-connector_${V}_linux_amd64.tar.gz"
 curl -fsSLO "https://github.com/stavhq/stav-agent-connector/releases/download/v$V/checksums.txt"
 sha256sum -c --ignore-missing checksums.txt    # must print: ... OK
@@ -44,7 +44,8 @@ file, and macOS then refuses to open it. Use macOS for tries only.
 
 What works today:
 
-- `enrol`, `run`, `probe`, `pair`, `devices`, `crossings compare`, `runner`, `ask` and `version`;
+- `enrol`, `run`, `probe`, `pair`, `devices`, `crossings compare`, `runner`, `run-harness`, `ask` and
+  `version`;
 - the connection to Stav: handshake, hello or stop, keep-alive, reconnect with jitter;
 - the setup checks before the agent goes online;
 - tasks, one at a time: the checks on the task, the harness's run and one repair run, the checks on
@@ -140,7 +141,8 @@ the runner. Use the one in the box, or write your own.
    tool.
 
 3. Put your harness's command in the runner unit and start it. The command reads the prompt on its
-   standard input and writes its answer to its standard output:
+   standard input and writes its answer to its standard output. A harness with its own terminal
+   screen runs under `run-harness` instead (`HARNESS.md` § A harness with a screen):
 
    ```bash
    sudo systemctl edit stav-agent-connector-runner@data-agent.service   # the unit file shows what to write
@@ -203,6 +205,28 @@ docker exec -it <name> /usr/bin/stav-agent-connector pair
 What the person sees is what the harness sent to the model and got back, not a tool's raw output. A
 view ends 8 hours after the passkey was used. `WATCH.md` § 9 says what this does not stop.
 
+**The terminal screen.** A harness that runs under `run-harness` (`HARNESS.md` § A harness with a
+screen) can also show its terminal screen to the person, view only. Set `screen_socket` and
+`harness_asks_through_connector` (§ Settings), and give `run-harness` the same path with `--screen`.
+The connector makes the socket when it starts, and does not start when it cannot.
+
+- **systemd:** install `packaging/systemd/stav-agent-screen.conf` as
+  `/etc/tmpfiles.d/stav-agent-screen.conf`, put the harness's group in it, and run
+  `sudo systemd-tmpfiles --create stav-agent-screen.conf`. It makes `/run/stav-agent-screen`, mode
+  2750, owned by the connector's user and the harness's group. Use
+  `unix:///run/stav-agent-screen/screen.sock`.
+- **Docker:** mount one named volume at `/run/stav-agent-screen` in the connector's container and in the
+  runner's. The image makes that directory 0711 for uid 65532, and a new volume takes it from the
+  image that mounts it first, so start the connector first, or give the new volume owner 65532 and
+  mode 0711 yourself before either container starts. Use the same path as above. The connector
+  checks the user of every connection, so only `harness_user` gets in.
+
+In `stav agent watch` (Stav CLI 0.1.13 or later), **Tab** switches between the steps and the screen,
+and the arrow keys and Page Up / Page Down move a screen larger than the terminal. A question always
+switches back to the steps. Before you go back to version 0.3.0, remove `screen_socket` and
+`harness_asks_through_connector` from the settings, and start the harness without `run-harness`:
+0.3.0 refuses settings it does not know and has no `run-harness`.
+
 ## Let the agent ask
 
 Pair at least one computer with `pair --can-answer`. The connector then tells the model how to ask, and
@@ -245,7 +269,7 @@ The image is `ghcr.io/stavhq/stav-agent-connector:<version>` (Linux x86 and ARM)
 from there into the harness's image:
 
 ```dockerfile
-FROM ghcr.io/stavhq/stav-agent-connector:0.3.0 AS connector
+FROM ghcr.io/stavhq/stav-agent-connector:0.4.0 AS connector
 FROM <your harness image>
 COPY --from=connector /usr/bin/stav-agent-connector /usr/bin/stav-agent-connector
 ```
@@ -285,6 +309,8 @@ A script passes the token in with `-e STAV_AGENT_TOKEN` and leaves out `-it`.
 | `gateway_url` | Where the signed lists are read and model calls go. Default `https://api.stav.ai` |
 | `relay_url` | Default `wss://relay.stav.ai/agent`. It must end in `/agent`: paired computers use the same address with `/watch` |
 | `portal_url` | Stav's portal, where a person makes and uses the passkey of a paired computer. Default `https://stav.ai`. Only a passkey from exactly this address is taken |
+| `screen_socket` | `unix:///path` of the socket that `run-harness` sends the harness's terminal screen to, for people who watch (`WATCH.md` § 7a). Outside `state_dir`, and needs `harness_url`. Leave it out and nobody sees the screen |
+| `harness_asks_through_connector` | Required as `true` with `screen_socket`: your promise that the harness asks every approval, sign-in, question and missing access through `stav-agent-connector ask`, never on its own screen (`HARNESS.md` § A harness with a screen). Without it `run` and `probe` refuse the settings with `harness_declaration_missing` |
 
 `--config` or `STAV_AGENT_CONFIG` names another settings file, `--state-dir` or
 `STAV_AGENT_STATE_DIR` another state directory, and `--relay` or `STAV_AGENT_RELAY_URL` another
@@ -415,6 +441,9 @@ internal/answer             the checks on an answer's fields
 internal/access             access codes from the harness's tool list
 internal/harness            the client of the runner
 internal/runner             the runner in the box
+internal/launcher           run-harness: the harness on a terminal, and its screen to the socket
+internal/screen             the launcher socket: the peer check, the cell rules, the latest screen
+internal/peercred           who is on the other end of a Unix socket
 internal/meter              the model proxy and a task's budget
 internal/prompt             what the harness is told
 internal/task               one task from its frame to its result, and the outbox

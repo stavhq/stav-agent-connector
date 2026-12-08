@@ -39,18 +39,18 @@ func pty(t *testing.T) (person, tty *os.File) {
 	return person, tty
 }
 
-type screen struct {
+type ttyScreen struct {
 	mu sync.Mutex
 	b  bytes.Buffer
 }
 
-func (s *screen) Write(p []byte) (int, error) {
+func (s *ttyScreen) Write(p []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.Write(p)
 }
 
-func (s *screen) String() string {
+func (s *ttyScreen) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
@@ -71,7 +71,7 @@ func TestAskToken(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			person, tty := pty(t)
-			seen := &screen{}
+			seen := &ttyScreen{}
 			go func() {
 				buf := make([]byte, 256)
 				for {
